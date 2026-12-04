@@ -53,10 +53,6 @@ const rules = [
 // two held elsewhere, and of the report only the clause that fails
 const checked = [1, ...Array.from({ length: 30 }, (_, place) => place + 3), 34, 37]
 
-// The files the project began with, which have no place in the layers yet. Until they give way to the shell and
-// its page they are held to no rule, and this list goes with them
-const unplaced: ReadonlySet<string> = new Set(['App.tsx', 'main.tsx', 'renderer.ts', 'scene/Crowd.tsx', 'scene/Scene.tsx', 'scene/Track.tsx'])
-
 const notBuilt = '// Not built yet.'
 
 // ───── Reading a file ─────
@@ -364,12 +360,12 @@ interface Finding {
   readonly says: string
 }
 
-// Every breach of the rules in a tree of files, each path from src. The files named as unplaced are passed over
-function inspect(tree: ReadonlyMap<string, string>, passed: ReadonlySet<string>): Finding[] {
+// Every breach of the rules in a tree of files, each path from src
+function inspect(tree: ReadonlyMap<string, string>): Finding[] {
   const found: Finding[] = []
   const say = (rule: number, file: string, says: string): void => void found.push({ rule, file, says })
   const sources = new Map<string, Source>()
-  for (const [path, text] of tree) if (isCode(path) && !passed.has(path)) sources.set(path, read(path, text))
+  for (const [path, text] of tree) if (isCode(path)) sources.set(path, read(path, text))
 
   // Every import with where it leads, once
   const leads = new Map<Import, Target>()
@@ -828,7 +824,7 @@ await test('the scanner takes nothing quoted, commented or in a template for cod
 await test('every planted case is reported by exactly the rules it names', (t) => {
   const wrong: string[] = []
   for (const planted of cases) {
-    const found = inspect(new Map(Object.entries(planted.files)), new Set())
+    const found = inspect(new Map(Object.entries(planted.files)))
     const reported = [...new Set(found.map((one) => one.rule))].sort((a, b) => a - b)
     t.diagnostic(`${planted.name}: ${reported.length > 0 ? `reported by ${reported.join(' and ')}` : 'let pass'}`)
     if (reported.join() !== [...planted.rules].sort((a, b) => a - b).join()) wrong.push(`${planted.name}: named ${planted.rules.join(', ') || 'none'}, reported by ${reported.join(', ') || 'none'}\n${brief(found)}`)
@@ -849,13 +845,7 @@ await test('a case is planted for every rule that can be checked, and in every f
 })
 
 await test('the tree under src breaks no rule', () => {
-  assert.equal(brief(inspect(tree, unplaced)), '')
-})
-
-await test('the files not yet placed are still there, and would break the rules were they held to them', () => {
-  for (const path of unplaced) assert.ok(tree.has(path), `${path} is listed as not yet placed, and is gone`)
-  const found = new Set(inspect(tree, new Set()).map((one) => one.file))
-  assert.deepEqual([...found].sort(), [...unplaced].sort())
+  assert.equal(brief(inspect(tree)), '')
 })
 
 await test('every file not built yet is reported, by layer and by game', (t) => {
