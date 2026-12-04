@@ -43,7 +43,8 @@ await test('a crowd is made to hold its capacity, and starts empty', () => {
   const crowd = createCrowd(6)
   assert.equal(crowd.capacity, 6)
   assert.equal(crowd.count, 0)
-  for (const rows of [crowd.s, crowd.x, crowd.lastS, crowd.lastX, crowd.strength, crowd.type, crowd.group]) assert.equal(rows.length, 6)
+  assert.equal(crowd.spawned, 0)
+  for (const rows of [crowd.s, crowd.x, crowd.lastS, crowd.lastX, crowd.phase, crowd.strength, crowd.type, crowd.group]) assert.equal(rows.length, 6)
   assert.equal(crowd.state.length, 24)
   assert.deepEqual([...crowd.group], Array.from({ length: 6 }, () => noGroup))
 })
@@ -55,6 +56,8 @@ await test('a row is added where it was gained, and a full crowd takes no more',
   assert.equal(spawn(crowd, 30, 2, 5, 3, 1), 1)
   assert.equal(spawn(crowd, 40, 0), -1)
   assert.equal(crowd.count, 2)
+  assert.equal(crowd.spawned, 2)
+  assert.ok(crowd.phase[0] !== crowd.phase[1] && crowd.phase.every((phase) => phase >= 0 && phase < 1), 'two rows spawned in turn share a phase, or one lies outside its cycle')
   assert.deepEqual([...crowd.s], [12, 30])
   assert.deepEqual([...crowd.lastS], [12, 30])
   assert.deepEqual([...crowd.x], [-1.5, 2])
@@ -72,10 +75,12 @@ await test('a row is removed by moving the last into its place', () => {
     crowd.lastS[row] = row * 10 - 1
     crowd.state.set([row, row + 0.5, row + 0.25, row * 100], row * 4)
   }
+  const phases = [...crowd.phase]
   remove(crowd, 1)
   assert.equal(crowd.count, 3)
   assert.deepEqual([...crowd.s.subarray(0, 3)], [0, 30, 20])
   assert.deepEqual([...crowd.lastS.subarray(0, 3)], [-1, 29, 19])
+  assert.deepEqual([...crowd.phase.subarray(0, 3)], [phases[0], phases[3], phases[2]])
   assert.deepEqual([...crowd.x.subarray(0, 3)], [0, 3, 2])
   assert.deepEqual([...crowd.strength.subarray(0, 3)], [1, 4, 3])
   assert.deepEqual([...crowd.type.subarray(0, 3)], [0, 3, 2])

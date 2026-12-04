@@ -1,6 +1,9 @@
-// Not built yet.
+import { uniform } from 'three/tsl'
+import { Vector2 } from 'three/webgpu'
 import type { Node } from 'three/webgpu'
+import { cueKinds } from '../../rules/cues.ts'
 import type { CueKind } from '../../rules/cues.ts'
+import type { PlayView } from '../look.ts'
 
 // The view of what is in play as uniforms, one for each number of the view a look reads, so that a shader and a
 // part's own code read the same run at the same instant. The stage writes them before the drawers draw, and a
@@ -27,4 +30,52 @@ export interface PlayNodes {
   readonly flash: Node<'float'>
   // Ticks since a kind of cue last fired, a count too great to matter before it has
   since(kind: CueKind): Node<'float'>
+}
+
+// What stands in a shader for a length or a count with no end, which a float holds exactly enough
+export const farOff = 1e9
+
+// The uniforms, with the way the stage writes them
+export interface PlayUniforms {
+  readonly nodes: PlayNodes
+  // Copies the view into the uniforms. It makes nothing
+  write(view: PlayView): void
+}
+
+export function createPlayNodes(): PlayUniforms {
+  const tick = uniform(0)
+  const alpha = uniform(0)
+  const time = uniform(0)
+  const pace = uniform(1)
+  const count = uniform(0)
+  const progress = uniform(0)
+  const centre = uniform(new Vector2())
+  const sight = uniform(farOff)
+  const shield = uniform(0)
+  const spread = uniform(1)
+  const flow = uniform(1)
+  const heading = uniform(1)
+  const flash = uniform(0)
+  const since = cueKinds.map(() => uniform(farOff))
+
+  return {
+    nodes: { tick, alpha, time, pace, count, progress, centre, sight, shield, spread, flow, heading, flash, since: (kind) => since[cueKinds.indexOf(kind)] },
+    write(view) {
+      tick.value = view.tick
+      alpha.value = view.alpha
+      time.value = view.time
+      pace.value = view.pace
+      count.value = view.count
+      progress.value = view.progress
+      const at = view.centre
+      centre.value.set(at.lastS + (at.s - at.lastS) * view.alpha, at.lastX + (at.x - at.lastX) * view.alpha)
+      sight.value = Math.min(view.sight, farOff)
+      shield.value = view.shield
+      spread.value = view.spread
+      flow.value = view.flow
+      heading.value = view.heading
+      flash.value = view.flash
+      for (let kind = 0; kind < since.length; kind++) since[kind].value = Math.min(view.since(cueKinds[kind]), farOff)
+    },
+  }
 }

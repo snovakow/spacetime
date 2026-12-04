@@ -18,15 +18,23 @@ export const longAgo = -1e6
 // A body that came from no entry of the level's bodies
 export const noGroup = 0xffff
 
+// The turn that spreads the phases of rows spawned one after another most evenly
+const golden = 0.6180339887498949
+
 // Many things of one sort, a row each. A row's place in the arrays changes when another is removed
 export interface Crowd {
   readonly capacity: number
   count: number
+  // How many rows it has ever spawned, which spreads their phases
+  spawned: number
   readonly s: Float32Array
   readonly x: Float32Array
   // Where each row stood a tick ago, which the drawing mixes with where it stands
   readonly lastS: Float32Array
   readonly lastX: Float32Array
+  // Each row's own phase of motion, 0 to 1, which the drawing moves it by: given when it is spawned and kept
+  // while it lives, so that a row moved into another's place moves on in step
+  readonly phase: Float32Array
   readonly strength: Float32Array
   readonly type: Uint8Array
   // For a body, the entry of the level's bodies it came from, which its young keep
@@ -147,10 +155,12 @@ export function createCrowd(room: number): Crowd {
   return {
     capacity: room,
     count: 0,
+    spawned: 0,
     s: new Float32Array(room),
     x: new Float32Array(room),
     lastS: new Float32Array(room),
     lastX: new Float32Array(room),
+    phase: new Float32Array(room),
     strength: new Float32Array(room),
     type: new Uint8Array(room),
     group: new Uint16Array(room).fill(noGroup),
@@ -165,6 +175,8 @@ export function spawn(crowd: Crowd, s: number, x: number, strength = 1, type = 0
   if (row >= crowd.capacity) return -1
   crowd.s[row] = crowd.lastS[row] = s
   crowd.x[row] = crowd.lastX[row] = x
+  crowd.phase[row] = (crowd.spawned * golden) % 1
+  crowd.spawned += 1
   crowd.strength[row] = strength
   crowd.type[row] = type
   crowd.group[row] = group
@@ -183,6 +195,7 @@ export function remove(crowd: Crowd, row: number): void {
     crowd.x[row] = crowd.x[last]
     crowd.lastS[row] = crowd.lastS[last]
     crowd.lastX[row] = crowd.lastX[last]
+    crowd.phase[row] = crowd.phase[last]
     crowd.strength[row] = crowd.strength[last]
     crowd.type[row] = crowd.type[last]
     crowd.group[row] = crowd.group[last]
