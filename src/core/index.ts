@@ -1,5 +1,6 @@
 // The way in for a game's data and its tests: pure, and a line for each file they name
 export * from './rules/check.ts'
+export * from './rules/clock.ts'
 export type * from './rules/cues.ts'
 export type * from './rules/kind.ts'
 export * from './rules/level.ts'
