@@ -1,0 +1,72 @@
+/* The page the game fills: the whole of it, with nothing to scroll and nothing to pull past its edges */
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background-color: #000;
+  overscroll-behavior: none;
+}
+
+.game {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  color: #fff;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* The stage's wrapper takes every press itself: no scroll or zoom on a touch screen, no text picked out by a held
+   finger and no callout over it, since no controls library sets these now */
+.stage {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* The HUD lies over the stage and lets every press through to it, but those of its own buttons */
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.hud button {
+  pointer-events: auto;
+}
+
+.count {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 0.6rem);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 2.4rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0.1rem 0.4rem rgb(0 0 0 / 0.6);
+  white-space: pre;
+}
+
+.pause {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 0.6rem);
+  right: calc(env(safe-area-inset-right) + 0.6rem);
+  width: 2.75rem;
+  height: 2.75rem;
+  border: none;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.35);
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
