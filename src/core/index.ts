@@ -1,0 +1,11 @@
+// The way in for a game's data and its tests: pure, and a line for each file they name
+export * from './rules/check.ts'
+export type * from './rules/cues.ts'
+export type * from './rules/kind.ts'
+export * from './rules/level.ts'
+export type * from './rules/registry.ts'
+export * from './rules/run.ts'
+export type * from './rules/strip.ts'
+export * from './rules/tuning.ts'
+export type * from './rules/window.ts'
+export type * from './rules/world.ts'
