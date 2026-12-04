@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "typecheck": "tsc -b",
+    "test": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "lint:fix": "oxlint --fix"
   },
   "dependencies": {

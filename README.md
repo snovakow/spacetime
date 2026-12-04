@@ -34,4 +34,4 @@ You need Node.js 22.12 or later, and a browser with WebGPU or WebGL 2. Then run 
 
 The scene draws with WebGPU where the browser has it, and with WebGL 2 elsewhere. Adding `?webgl` to the address draws with WebGL 2 anyway, to compare the two. The browser's console says which of the two is drawing.
 
-`npm run lint` and `npm run typecheck` check the code. `npm run build` makes a static site in `dist/`. It uses relative paths, so it works from any folder you copy it to, and `npm run preview` serves it locally.
+`npm run lint` and `npm run typecheck` check the code, and `npm test` runs its tests on Node's own test runner. `npm run build` makes a static site in `dist/`. It uses relative paths, so it works from any folder you copy it to, and `npm run preview` serves it locally.
