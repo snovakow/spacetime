@@ -187,7 +187,9 @@ await test('a gate is taken where it stands this tick, which a way may move, by 
 })
 
 await test('a sealed gate is passed over, each way', () => {
-  const run = play([gate(5, 150), gate(7, 200)], { turn: { at: 300, to: 100, frees: { gates: [0] } } })
+  // Sealed behind a blocker that stands beside the course, which nothing here breaks: a turn that freed the
+  // gate would unseal it on the way back
+  const run = play([gate(5, 150), gate(7, 200)], { turn: { at: 300, to: 100 }, blockers: [{ count: 10, s: 250, x: 3.5, width: 0.5, frees: { gates: [0] } }] })
   assert.deepEqual(run.world.gates.map((one) => one.sealed), [true, false])
   while (!run.result) drive(run, 1)
   assert.equal(run.result.count, 8)
