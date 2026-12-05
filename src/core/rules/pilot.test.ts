@@ -152,3 +152,35 @@ await test('one world gives one choice, whatever was planned before', () => {
   pilot(b.world, contextFor(b.world, fixtureLevel), 'best', second)
   assert.deepEqual(first, second)
 })
+
+await test('the pilot takes a place only its shots reach: in line with a blocker past the turn, for the gate it seals', () => {
+  // The mass turns at 200, short of a blocker at 215 that no course brings it to, and its shots fly on past the
+  // turn. The blocker stands to the right of the mass's way and seals the one gate, which the mass passes twice
+  const level = levelWith({
+    pickups: [],
+    turn: { at: 200, to: 100 },
+    verb: { kind: 'fire' },
+    gates: [{ kind: 'add', by: 50, s: 150, x: 0, width: 2.4 }],
+    blockers: [{ count: 10, s: 215, x: 2.6, width: 1.6, frees: { gates: [0] } }],
+  })
+  const piloted = createRun(level, { seed: 1, mass: 20, pilot: true })
+  let inLine = 0
+  let early = 0
+  while (!piloted.result) {
+    piloted.advance(1 / 60, { steer: 0, pace: 0 })
+    const { s, x } = piloted.world.centre
+    const lined = Math.abs(x - 2.6) <= 0.8 + 1e-9
+    if (lined && !piloted.world.blockers[0].broken) inLine += 1
+    // Twenty units stand 1.26 to either side of the centre, so on the middle line none is in the blocker's
+    if (lined && s < 150) early += 1
+  }
+  assert.equal(early, 0, 'it has no reason to stand there before the blocker is in range')
+  assert.ok(inLine > 30, `it stood in the blocker's line for ${inLine} ticks while the blocker stood`)
+  assert.equal(piloted.world.blockers[0].broken, true)
+  assert.equal(piloted.world.gates[0].taken, true)
+  assert.deepEqual([piloted.result.finished, piloted.result.count], [true, 70])
+  // A mass that is not steered fires up the middle line, past the blocker, and passes over the sealed gate twice
+  const unsteered = createRun(level, { seed: 1, mass: 20, pilot: false })
+  while (!unsteered.result) unsteered.advance(1 / 60, { steer: 0, pace: 0 })
+  assert.deepEqual([unsteered.world.blockers[0].count, unsteered.world.gates[0].sealed, unsteered.result.count], [10, true, 20])
+})
