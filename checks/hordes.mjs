@@ -5,21 +5,26 @@
 //   node --experimental-strip-types checks/hordes.mjs [base] [part ...]
 //
 // The base is the address of a server of the page, http://localhost:5300/ unless given. The parts are throttle,
-// holds, worst, sizes, rows and heap, all of them unless some are named; with saved beside rows, the pictures of
-// the last run are read again and no page is loaded. Times are read one tab at a time, and mean nothing while
-// anything else is at work on the machine
+// holds, worst, sizes, rows, heap and labels, all of them unless some are named; with saved beside rows, the
+// pictures of the last run are read again and no page is loaded, and labels alone needs neither a server nor a
+// browser. Times are read one tab at a time, and mean nothing while anything else is at work on the machine
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { argv } from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { Scene } from 'three/webgpu'
 import { createRun, emptyProgress, startOf, tickLength } from '../src/core/index.ts'
 import { plainBodies, plainShots, plainUnits } from '../src/core/render/crowd/plain.ts'
+import { blockers as blockersDrawer } from '../src/core/render/props/blockers.ts'
 import { qualityOf } from '../src/core/render/quality.ts'
+import { flat } from '../src/core/render/strip/flat.ts'
+import { levelWith } from '../src/core/rules/fixture.ts'
+import { kinds as registered } from '../src/core/rules/registry.ts'
 import { game } from '../src/games/spacetime/game.ts'
 import { launch, load, round, sleep } from './drive.mjs'
 
 const given = argv.slice(2)
 const base = given[0]?.startsWith('http') ? given.shift() : 'http://localhost:5300/'
-const parts = new Set(given.length > 0 ? given : ['throttle', 'holds', 'worst', 'sizes', 'rows', 'heap'])
+const parts = new Set(given.length > 0 ? given : ['throttle', 'holds', 'worst', 'sizes', 'rows', 'heap', 'labels'])
 const shots = fileURLToPath(new URL('./shots/hordes/', import.meta.url))
 mkdirSync(shots, { recursive: true })
 
@@ -60,7 +65,8 @@ function heldAt(tick, options = {}) {
 
 const isHeld = 'document.querySelector("#stage")?.dataset.held === "true"'
 const sum = (list) => list.reduce((total, one) => total + one, 0)
-const chrome = await launch({ port: 9340, width: 1280, height: 720 })
+// The labels are read here in Node, so a run of that part alone starts no browser
+const chrome = [...parts].some((part) => part !== 'labels') ? await launch({ port: 9340, width: 1280, height: 720 }) : null
 
 // The triangles of each crowd's plain shape, from the geometry its own skin makes, and of a sprite's card. None
 // of the three has a simpler shape for the middle band, which is then drawn with the near band's
@@ -555,10 +561,214 @@ try {
     }
     await page.close()
   }
+  if (parts.has('labels')) {
+    // A blocker's label is its remaining count. The drawer of the blockers is driven here, in Node, with
+    // stand-ins for what the stage hands it, and is asked what it has written over each blocker as the rules wear
+    // it down, break it and tie it again. The page cannot say: a label is glyphs in a buffer, and the read-out
+    // holds no label's text. Nor can a test beside the drawer, since a test may reach no package and the drawer
+    // draws with three
+    //
+    // The labels a drawer is handed, kept as the stage's own keep them: a label starts hidden and says nothing
+    // until it is written, and room that is given back is handed out again as it was left
+    const spare = []
+    const live = new Set()
+    const room = {
+      add() {
+        const label = spare.pop() ?? {
+          text: '',
+          opacity: 0,
+          at: [NaN, NaN, NaN],
+          told: 0,
+          word: (text) => void ((label.text = text), label.told++),
+          number: (value) => void ((label.text = String(Math.round(value))), label.told++),
+          place: (s, x, height) => void (label.at = [s, x, height]),
+          show: (opacity) => void (label.opacity = opacity),
+          free: () => void ((label.text = ''), (label.opacity = 0), live.delete(label), spare.push(label)),
+        }
+        // What it is told is counted from when it is handed out
+        label.told = 0
+        live.add(label)
+        return label
+      },
+    }
+    const scene = new Scene()
+    const play = { alpha: 0, centre: { s: 0, x: 0, lastS: 0, lastX: 0 } }
+    const failed = []
+    let look = null
+    const drawer = blockersDrawer({ scene, play, events: { ready() {}, failed: (name) => failed.push(name) }, look: () => look, drawers: { labels: room } })
+    const take = (run) => {
+      look = run && { palette: { blocker: '#8a6f4d' }, level: run.level, shape: flat.shape({ kind: 'flat' }, run.level.play.strip, flat.tuning) }
+      drawer.take({ run, sequence: null, look: null, variant: null, options: { tier: 'full', bands: true, reduceMotion: false, debug: false, measure: false, without: null } })
+    }
+    // A frame after a step, drawn so far past it
+    const draw = (run, alpha = 0) => {
+      Object.assign(play.centre, run.world.centre)
+      play.alpha = alpha
+      drawer.draw({ tick: run.tick, alpha, stepped: true })
+    }
+    const step = (run, ticks = 1) => {
+      for (let tick = 0; tick < ticks; tick++) run.advance(tickLength, { steer: 0, pace: 0 })
+      draw(run)
+    }
+    // The labels that stand over a place of the strip, and what the one over each blocker shows: nothing while it
+    // is hidden. A blocker with no label of its own, or with more than one, is said so
+    const over = (s, x) => [...live].filter((label) => label.at[0] === s && label.at[1] === x && label.at[2] > 0)
+    const shown = (run) =>
+      run.world.blockers.map((blocker) => {
+        const found = over(blocker.s, blocker.x)
+        return found.length === 1 ? (found[0].opacity > 0 ? found[0].text : '') : `${found.length} labels`
+      })
+    // What is left of each blocker by the rules: its count, said as the next whole number up where it is not
+    // whole, as a counted group's is, and nothing once it is broken
+    const left = (run) => run.world.blockers.map((blocker) => (blocker.broken || blocker.count <= 0 ? '' : String(Math.ceil(blocker.count))))
+    const same = (a, b) => a.length === b.length && a.every((one, place) => one === b[place])
+    const quoted = (list) => list.map((one) => (one === '' ? 'nothing' : one)).join(', ')
+    // What one label said from tick to tick, each thing once where it stood for several
+    const told = (list) => list.filter((one, place) => place === 0 || one !== list[place - 1])
+    const greenwood = () => createRun(level, { ...startOf(game, level, emptyProgress), seed: 1, pilot: true })
+
+    // As laid, on the level itself
+    const first = greenwood()
+    take(first)
+    const laid = shown(first)
+    const data = level.play.blockers
+    row(
+      "a blocker's label says its count as laid: Greenwood's two, as its run is taken",
+      'node',
+      `the labels say ${quoted(laid)}; the level's blockers count ${data.map((one) => one.count).join(', ')}; labels in use ${live.size}; a prop on the scene for each of its two skins: ${scene.children.length}; each label stands over its own blocker, off the strip: ${first.world.blockers.every((blocker) => over(blocker.s, blocker.x).length === 1)}`,
+      same(laid, data.map((one) => String(one.count))) && live.size === data.length && scene.children.length === 2 && failed.length === 0,
+    )
+
+    // Worn and broken, through the pilot's whole run: after every tick each label is read against the rules
+    const spoken = data.map(() => [])
+    const brokenAt = data.map(() => null)
+    const wrong = []
+    let after = 0
+    const written = () => [...live].reduce((total, label) => total + label.told, 0)
+    const before = written()
+    while (!first.result && first.tick < 6000) {
+      step(first)
+      const [labels, rules] = [shown(first), left(first)]
+      if (!same(labels, rules)) wrong.push(`tick ${first.tick}: ${quoted(labels)} against ${quoted(rules)}`)
+      labels.forEach((one, place) => spoken[place].push(one))
+      first.world.blockers.forEach((blocker, place) => {
+        if (blocker.broken && brokenAt[place] === null) brokenAt[place] = first.tick
+        if (brokenAt[place] !== null && labels[place] !== '') after++
+      })
+    }
+    const each = spoken.map(told)
+    const changes = sum(each.map((list) => list.length - 1))
+    values.labels = { laid, said: each, brokenAt, ticks: first.tick, wrong }
+    row(
+      "a blocker's label follows its count down as it is worn: the pilot's run of Greenwood, read after every tick",
+      'node',
+      `${first.tick} ticks; ticks in which a label and the rules differ: ${wrong.length}${wrong.length > 0 ? ` (${wrong.slice(0, 3).join('; ')})` : ''}; the first blocker's label said ${quoted(each[0])}; the second's ${each[1].length} things, from ${each[1][0]} down to ${quoted(each[1].slice(-3))}; a label is written only when what it says changes: ${written() - before} writings for ${changes} changes`,
+      wrong.length === 0 && each.every((list) => list.length > 2) && written() - before === changes,
+    )
+    row(
+      "a blocker's label shows nothing once the blocker is broken",
+      'node',
+      `the blockers broke in ticks ${first.world.blockers.map((blocker) => blocker.since).join(', ')}; what each label shows at the run's end: ${quoted(shown(first))}; ticks from a break on in which its label showed anything: ${after}`,
+      brokenAt.every((tick) => tick !== null) && after === 0 && same(shown(first), ['', '']),
+    )
+
+    // Tied again. No kind of set piece is built yet, so the level is the rules' own small one over a table made
+    // here: a verb that wears the first blocker by half a tick, and a set piece this check arms by hand
+    const chip = { built: true, tuning: {}, act: (world, spec) => void (world.tick < spec.until && !world.blockers[0].broken ? (world.blockers[0].count -= 0.5) : 0) }
+    const prop = { built: true, tuning: {}, step() {} }
+    const small = (blockers, more = {}) =>
+      createRun(levelWith({ gates: [], pickups: [], verb: { kind: 'chip', until: 8 }, blockers, ...more }), { seed: 1, kinds: { ...registered, verbs: { chip }, setPieces: { prop } } })
+    const tied = small(
+      [
+        { count: 4, s: 30, x: 3.5, width: 0.5, frees: { setPieces: [0] }, again: true },
+        { count: 7, s: 60, x: -3.5, width: 0.5 },
+      ],
+      { setPieces: [{ kind: 'prop', id: 'tree' }] },
+    )
+    take(tied)
+    const wearing = [shown(tied)[0]]
+    const amiss = []
+    // So many ticks, each read as it is drawn
+    const pass = (ticks) => {
+      for (let tick = 0; tick < ticks; tick++) {
+        step(tied)
+        const [labels, rules] = [shown(tied), left(tied)]
+        if (!same(labels, rules)) amiss.push(`tick ${tied.tick}: ${quoted(labels)} against ${quoted(rules)}`)
+        wearing.push(labels[0])
+      }
+    }
+    pass(12)
+    const whenBroken = shown(tied)
+    // The piece it freed acts, and stands armed again
+    const piece = tied.world.setPieces[0]
+    Object.assign(piece, { stage: 'acting', since: tied.tick })
+    pass(5)
+    const whileActing = shown(tied)
+    Object.assign(piece, { stage: 'armed', since: tied.tick })
+    pass(5)
+    const again = shown(tied)
+    const other = [...live].find((label) => label.at[0] === 60)
+    row(
+      'a blocker tied again shows its full count again: a blocker of 4 worn by half a tick, broken, and tied again once its set piece has acted and is armed',
+      'node',
+      `its label said ${quoted(told(wearing))}; broken, the two labels show ${quoted(whenBroken)}; while its piece acts ${quoted(whileActing)}; tied again ${quoted(again)}, the blocker standing at ${tied.world.blockers[0].count}; ticks in which a label and the rules differ: ${amiss.length}${amiss.length > 0 ? ` (${amiss.slice(0, 3).join('; ')})` : ''}; writings of the label over the blocker of 7, which nothing wore: ${other?.told}`,
+      amiss.length === 0 && same(told(wearing), ['4', '3', '2', '1', '', '4']) && same(whenBroken, ['', '7']) && same(again, ['4', '7']) && other?.told === 1,
+    )
+
+    // A second run on the same stage. Greenwood's first run has ended with both labels hidden; the small run
+    // above was taken after it. Each run taken from here is new, and every label is read as it is taken
+    const takes = []
+    const second = greenwood()
+    take(second)
+    takes.push(['Greenwood again, after a run that broke both', shown(second), left(second), live.size, scene.children.length])
+    // Nothing has changed since the labels were last written, and they are written all the same
+    const third = greenwood()
+    take(third)
+    takes.push(['and again at once, with no count changed', shown(third), left(third), live.size, scene.children.length])
+    step(third, 1000)
+    const worn = shown(third)
+    const three = small([
+      { count: 9, s: 40, x: 3.5, width: 0.5 },
+      { count: 12, s: 80, x: -3.5, width: 0.5 },
+      { count: 150, s: 120, x: 3.5, width: 0.5 },
+    ])
+    take(three)
+    takes.push([`a level of three blockers, after Greenwood was played to tick ${third.tick}, where its labels showed ${quoted(worn)}`, shown(three), left(three), live.size, scene.children.length])
+    const none = small([])
+    take(none)
+    takes.push(['a level with no blocker', shown(none), left(none), live.size, scene.children.length])
+    const fourth = greenwood()
+    take(fourth)
+    takes.push(['Greenwood once more', shown(fourth), left(fourth), live.size, scene.children.length])
+    take(null)
+    takes.push(['no run', [], [], live.size, scene.children.length])
+    row(
+      'a second run taken on the same stage writes every label afresh',
+      'node',
+      `${takes.map(([what, labels, rules, inUse, props]) => `${what}: the labels show ${quoted(labels) || 'none'}, the rules hold ${quoted(rules) || 'none'}, labels in use ${inUse}, props on the scene ${props}`).join('; ')}; parts that failed to build: ${failed.length}`,
+      takes.every(([, labels, rules, inUse]) => same(labels, rules) && inUse === rules.length) && takes.at(-1)[4] === 0 && takes[3][4] === 0 && failed.length === 0,
+    )
+
+    // A blocker that rides keeps its place ahead of the mass, and its label is carried with it between two steps
+    const riding = small([{ count: 9, s: 12, x: 0, width: 3, rides: true }], { verb: { kind: 'chip', until: 0 } })
+    take(riding)
+    for (let tick = 0; tick < 30; tick++) riding.advance(tickLength, { steer: 0, pace: 0 })
+    draw(riding, 0.25)
+    const centre = riding.world.centre
+    const drawn = centre.lastS + (centre.s - centre.lastS) * 0.25 + 12
+    const carried = over(drawn, 0)
+    row(
+      'a blocker that rides carries its label with it between two steps',
+      'node',
+      `a quarter of a tick past tick ${riding.tick} the mass's centre is drawn at ${round(drawn - 12, 4)} and the blocker 12 ahead of it; labels standing there: ${carried.length}, saying ${quoted(carried.map((label) => (label.opacity > 0 ? label.text : '')))}; the step left the blocker at ${round(riding.world.blockers[0].s, 4)}`,
+      carried.length === 1 && carried[0].text === '9' && carried[0].opacity > 0 && centre.s !== centre.lastS,
+    )
+    drawer.dispose()
+  }
 } finally {
   // Named for the parts run, so that a run of some parts keeps what a run of the others wrote
   const named = [...parts].join('-')
   writeFileSync(`${shots}table-${named}.md`, `| Check | Backend | Numbers | |\n| --- | --- | --- | --- |\n${rows.join('\n')}\n`)
   writeFileSync(`${shots}values-${named}.json`, JSON.stringify(values, null, 1))
-  await chrome.close()
+  await chrome?.close()
 }
