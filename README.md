@@ -2,7 +2,7 @@
 
 **TypeScript + React + three.js + React Three Fiber + Vite + WebGPU**
 
-Spacetime is a 3D crowd runner in the browser, at its start, under one law: a level starts with one unit and ends with many. Its first level, Greenwood, is a valley road whose gates add to the crowd, take from it, multiply it and divide it. Each crowd is drawn as instances, so that it can run to thousands of units.
+Spacetime is a 3D crowd runner in the browser, at its start, under one law: a level starts with one unit and ends with many. Its first level, Greenwood, is a valley road whose gates add to the crowd, take from it, multiply it and divide it. The crowd fires by itself at what stands against it: squads that hold their ground or advance, blockers that seal gates until they are broken, and a horde of thousands that chases it back from the head of the valley. Each crowd is drawn as instances, the part of it far off in less detail, so that it can run to thousands of units.
 
 ## Stack
 
