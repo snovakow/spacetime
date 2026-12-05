@@ -2,24 +2,24 @@
 
 **TypeScript + React + three.js + React Three Fiber + Vite + WebGPU**
 
-Spacetime is a 3D crowd game in the browser, at its start: a track with the player's squad at its near end and a horde down it, each a crowd of up to thousands of units drawn as one instanced mesh.
+Spacetime is a 3D crowd runner in the browser, at its start, under one law: a level starts with one unit and ends with many. Its first level, Greenwood, is a valley road whose gates add to the crowd, take from it, multiply it and divide it. Each crowd is drawn as instances, so that it can run to thousands of units.
 
 ## Stack
 
 | | |
 | --- | --- |
 | [TypeScript](https://www.typescriptlang.org) | Strict types across the whole app |
-| [React](https://react.dev) | Components and state for the scene and its panels |
+| [React](https://react.dev) | Components and state for the screens laid over the 3D view |
 | [three.js](https://threejs.org) | Rendering, with its WebGPU renderer |
-| [React Three Fiber](https://r3f.docs.pmnd.rs) | The three.js scene, written as React components |
+| [React Three Fiber](https://r3f.docs.pmnd.rs) | The canvas the 3D view draws in, and its frame loop |
 | [Vite](https://vite.dev) | The dev server and the production build |
 | [WebGPU](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API) | The GPU API three.js renders with, falling back to WebGL 2 in browsers without it |
 
-Around them are drei's helpers, a leva control panel, zustand for game state, and Oxlint for linting.
+Around them are zustand for game state, drei's helpers and a leva control panel for the debug view, and Oxlint for linting.
 
 ## Controls
 
-Drag to turn the view, scroll or pinch to zoom, and right-drag or drag with two fingers to move it. The panel at the top right sets the size of each crowd: **Squad**, the player's, and **Horde**.
+Drag across the screen to steer, from wherever the drag begins: one screen width takes the crowd from one wall to the other. The left and right arrow keys, or A and D, steer too. The count at the top of the screen is the size of the crowd.
 
 ## Workflow
 
@@ -34,4 +34,6 @@ You need Node.js 22.12 or later, and a browser with WebGPU or WebGL 2. Then run 
 
 The scene draws with WebGPU where the browser has it, and with WebGL 2 elsewhere. Adding `?webgl` to the address draws with WebGL 2 anyway, to compare the two. The browser's console says which of the two is drawing.
 
-`npm run lint` and `npm run typecheck` check the code, and `npm test` runs its tests on Node's own test runner. `npm run build` makes a static site in `dist/`. It uses relative paths, so it works from any folder you copy it to, and `npm run preview` serves it locally.
+Adding `?debug` opens the debug view: a frame meter, and a leva panel whose switch adds an orbit camera to look at the game from anywhere. The address takes other flags too, which let the checks play the page with no one at the controls; `src/core/shell/flags.ts` lists them.
+
+`npm run lint` and `npm run typecheck` check the code, and `npm test` runs its tests on Node's own test runner. The live checks in `checks/` go further: they play the page in headless Chrome on both backends, and hold what it shows to the same rules run in Node. They need Chrome installed on macOS and a server of the page, and each file's opening comment says how to run it. `npm run build` makes a static site in `dist/`. It uses relative paths, so it works from any folder you copy it to, and `npm run preview` serves it locally.
