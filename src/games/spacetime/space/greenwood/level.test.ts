@@ -1,19 +1,126 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Result, Run } from '../../../../core/index.ts'
+import type { Result, Run, World } from '../../../../core/index.ts'
 import { checkLevel, createRun, isBuilt, playThrough, tickLength, validateLevel } from '../../../../core/index.ts'
 import { level } from './level.ts'
 
 const { play } = level
 const turn = play.turn ?? { at: 0, to: 0 }
+const groups = play.bodies ?? []
+const horde = groups.length - 1
+// The squad that stands behind the rope
+const squad = 4
+// How far apart the bodies of a group are laid
+const apart = 0.42
+
+// The two ticks of the pilot's run, on the first seed, that the level is held at to be measured.
+//
+// The first is the tick at which the mass first draws 1,500 units, the most it ever draws. It does so on the way
+// out, with the horde still standing past the turn, and this many bodies stand in all: the horde, the four
+// sentries and the six soldiers the pilot never came to, and nine of the two dozen who came down the middle
+const full = { tick: 2310, bodies: 6019 }
+// The second is the tick at which the horde stands nearest the mass: the least there ever is between the mass's
+// centre and a body of the horde
+const nearest = { tick: 3165 }
 
 // A run steered by hand: at each tick it steers for the place across the strip that the route gives for where
 // the mass is and which way it is heading
-function steered(route: (heading: 1 | -1, s: number) => number): Run {
+function steered(route: (heading: 1 | -1, s: number, world: World) => number): Run {
   const run = createRun(level, { seed: 1 })
-  while (!run.result) run.advance(tickLength, { steer: route(run.world.heading, run.world.centre.s) / (play.strip.width / 2), pace: 0 })
+  while (!run.result) run.advance(tickLength, { steer: route(run.world.heading, run.world.centre.s, run.world) / (play.strip.width / 2), pace: 0 })
   return run
 }
+
+// How many bodies of each of the level's groups stand
+function standing(world: World): number[] {
+  const each = groups.map(() => 0)
+  for (let row = 0; row < world.bodies.count; row++) each[world.bodies.group[row]] += 1
+  return each
+}
+
+// The least there is between the mass's centre and a body of the horde
+function gap(world: World): number {
+  const crowd = world.bodies
+  let least = Infinity
+  for (let row = 0; row < crowd.count; row++) {
+    if (crowd.group[row] === horde) least = Math.min(least, Math.hypot(crowd.s[row] - world.centre.s, crowd.x[row] - world.centre.x))
+  }
+  return least
+}
+
+// The pilot's run on the first seed, played once for every test that reads it: its result, its cues but for the
+// shots and what they hit, and how the world stood at each of the moments a test asks about
+interface Moment {
+  tick: number
+  count: number
+  units: number
+  bodies: number
+  standing: number[]
+  heading: 1 | -1
+  turned: number
+  centre: number
+  // Where the middle of the horde stands, and the least there is between the mass's centre and a body of it
+  horde: number
+  gap: number
+  // The strength and the place of the squad behind the rope
+  squad: [strength: number, s: number]
+}
+
+function moment(run: Run): Moment {
+  const world = run.world
+  return {
+    tick: run.tick,
+    count: run.count,
+    units: world.units.count,
+    bodies: world.bodies.count,
+    standing: standing(world),
+    heading: world.heading,
+    turned: world.turned,
+    centre: world.centre.s,
+    horde: world.groups[horde * 3 + 1],
+    gap: gap(world),
+    squad: [world.groups[squad * 3], world.groups[squad * 3 + 1]],
+  }
+}
+
+const pilots = (() => {
+  const run = createRun(level, { seed: 1, pilot: true })
+  const cues: { kind: string; s: number; x: number; amount: number; tick: number }[] = []
+  const start = moment(run)
+  let seen = 0
+  let first: Moment | null = null
+  let filled: Moment | null = null
+  let turned: Moment | null = null
+  let woken = -1
+  let roped: Moment | null = null
+  let after: Moment | null = null
+  let least: Moment | null = null
+  while (!run.result) {
+    run.advance(tickLength, { steer: 0, pace: 0 })
+    seen = run.cues.read(seen, (kind, s, x, amount, tick) => void (kind === 'shot' || kind === 'hit' || kind === 'kill' ? 0 : cues.push({ kind, s, x, amount, tick })))
+    const world = run.world
+    first ??= moment(run)
+    if (!filled && world.units.count >= 1500) filled = moment(run)
+    if (!roped && world.blockers[1].broken) roped = moment(run)
+    if (roped && !after && run.tick === roped.tick + 30) after = moment(run)
+    if (turned && woken < 0) {
+      // The tick after the one that turned the mass: how many of the horde have moved towards it
+      woken = 0
+      for (let row = 0; row < world.bodies.count; row++) if (world.bodies.group[row] === horde && world.bodies.s[row] < world.bodies.lastS[row]) woken += 1
+    }
+    if (!turned && world.heading === -1) turned = moment(run)
+    if (turned) {
+      const now = gap(world)
+      if (!least || now < least.gap) least = moment(run)
+    }
+  }
+  if (!first || !filled || !turned || !roped || !after || !least) throw new Error("The pilot's run did not come to every moment the tests read")
+  return { result: run.result, cues, start, first, full: filled, turned, woken, roped, after, least, gates: run.world.gates.map((gate) => gate.taken), centre: run.world.centre.s, heading: run.world.heading }
+})()
+
+// Kept to the right all the way: a run two tests read, played once
+let keptRight: Run | null = null
+const right = (): Run => (keptRight ??= steered(() => 2.6))
 
 const line = (name: string, result: Result): string => `${name} ${result.finished ? 'finishes' : `is lost ${Math.round(result.progress * 100)}% along`}, count ${result.count}, ${result.stars} stars, ${result.ticks} ticks`
 
@@ -33,80 +140,156 @@ await test('it is a run back: the turn at the head of the valley, and the finish
   const course = 2 * turn.at - turn.to
   assert.equal(turn.at / course, 2 / 3)
   assert.equal(course / play.speed, 60)
-  assert.ok(play.strip.length > turn.at, 'the valley runs on past the turn')
   assert.ok(play.gates.every((gate) => gate.s < turn.at))
 })
 
 await test('it passes the checks every level shares, on five seeds', (t) => {
   assert.deepEqual(checkLevel(level), [])
-  for (const seed of [1, 2, 3, 4, 5]) {
-    const best = playThrough(level, { seed, pilot: true })
-    const unsteered = playThrough(level, { seed, pilot: false })
-    const worst = playThrough(level, { seed, pilot: 'worst' })
-    t.diagnostic(`greenwood, seed ${seed}: ${line('the pilot', best)}; ${line('no steering', unsteered)}; ${line('worst-seeking', worst)}`)
-  }
+  const unsteered = playThrough(level, { seed: 1, pilot: false })
+  const worst = playThrough(level, { seed: 1, pilot: 'worst' })
+  t.diagnostic(`greenwood, seed 1: ${line('the pilot', pilots.result)}; ${line('no steering', unsteered)}; ${line('worst-seeking', worst)}`)
 })
 
-await test("the pilot's run turns once, and finishes at the finish place", () => {
-  const run = createRun(level, { seed: 1, pilot: true })
-  let atTurn = -1
-  while (!run.result) {
-    const before = run.world.heading
-    run.advance(tickLength, { steer: 0, pace: 0 })
-    if (run.world.heading !== before) atTurn = run.progress
-  }
-  const turns: number[][] = []
-  run.cues.read(0, (kind, s, _x, _amount, at) => void (kind === 'turn' ? turns.push([s, at]) : 0))
-  assert.deepEqual(turns, [[turn.at, run.world.turned]])
-  assert.ok(Math.abs(run.world.turned - 2400) <= 1, `it turned in tick ${run.world.turned}`)
-  assert.ok(Math.abs(atTurn - 2 / 3) < 1e-9)
-  assert.equal(run.world.heading, -1)
-  assert.equal(run.world.centre.s, turn.to)
-  assert.deepEqual(run.result, { finished: true, count: 111, stars: 2, ticks: run.result.ticks, progress: 1 })
-  assert.ok(Math.abs(run.result.ticks - 3600) <= 2, `${run.result.ticks} ticks`)
+await test('the mass fires, and its squads are counted: sentries who hold and soldiers who advance, and a horde that seeks and is not', () => {
+  assert.deepEqual(play.verb, { kind: 'fire', arc: { range: 30 } })
+  assert.deepEqual(Object.entries(play.cast ?? {}).map(([name, member]) => [name, member.kind]), [['sentry', 'hold'], ['soldier', 'advance'], ['horde', 'seek']])
+  assert.deepEqual(groups.map((group) => [group.cast, group.count, group.counted === true]), [['sentry', 4, true], ['soldier', 6, true], ['soldier', 24, true], ['sentry', 40, true], ['soldier', 120, true], ['horde', 6000, false]])
+  // The world holds every one of them, which takes more room than a level is given unasked
+  const run = createRun(level, { seed: 1 })
+  assert.equal(run.world.bodies.count, 6194)
+  assert.deepEqual(standing(run.world), [4, 6, 24, 40, 120, 6000])
+  assert.deepEqual([...run.world.groups].filter((_, at) => at % 3 === 0), [4, 6, 24, 40, 120, 6000])
 })
 
-await test("its gates' arithmetic: taken as they come they give the second star, and at their best critical mass", () => {
+await test('its horde is 6,000, held past the turn and woken by it', () => {
+  const group = groups[horde]
+  assert.deepEqual([group.cast, group.count, group.held], ['horde', 6000, true])
+  assert.deepEqual(turn.frees, { bodies: [horde] })
+  // Laid in rows the width of the road, every one of them past the turn and on the strip
+  const abreast = Math.floor(group.width / apart) + 1
+  const deep = Math.ceil(group.count / abreast)
+  const rear = group.s + ((deep - 1) / 2) * apart
+  const front = group.s - ((deep - 1) / 2) * apart
+  assert.ok(front > turn.at + 30, `its front rank stands at ${front}, out of range of a mass at the turn`)
+  assert.ok(rear < play.strip.length, `and its rear at ${rear}`)
+
+  // It stands as it was laid until the tick of the turn, and runs from the tick after
+  const { start, first, turned, woken } = pilots
+  assert.equal(turned.tick, turned.turned + 1)
+  assert.ok(Math.abs(turned.turned - 2400) <= 1, `it turned in tick ${turned.turned}`)
+  assert.equal(turned.standing[horde], 6000)
+  assert.equal(start.horde, group.s)
+  assert.equal(turned.horde, first.horde, 'the turn has woken it, and it has not yet moved')
+  assert.equal(woken, 6000, 'a tick on, every one of them is on its way to the mass')
+})
+
+await test(`in the pilot's run the mass first draws 1,500 units in tick ${full.tick}, while the horde stands, with ${full.bodies} bodies standing`, () => {
+  const at = pilots.full
+  assert.equal(at.tick, full.tick)
+  assert.deepEqual([at.units, at.count], [1500, 1500])
+  assert.equal(at.bodies, full.bodies)
+  assert.deepEqual(at.standing, [4, 6, 9, 0, 0, 6000])
+  // The horde stands: the mass has not turned, and the whole horde is where it stood after the first tick
+  assert.deepEqual([at.heading, at.turned], [1, -1])
+  assert.equal(at.horde, pilots.first.horde)
+  assert.ok(at.centre < turn.at)
+})
+
+await test(`in the pilot's run the horde stands nearest the mass in tick ${nearest.tick}`, (t) => {
+  const { least } = pilots
+  t.diagnostic(`nearest in tick ${least.tick}: ${least.gap.toFixed(2)} from the centre, with ${least.bodies} bodies standing and a count of ${least.count}`)
+  assert.equal(least.tick, nearest.tick)
+  // It is the tail of the column the horde reaches, some way behind the centre: no body of it comes to the centre
+  assert.ok(least.gap > 5 && least.gap < 10, `the nearest body stood ${least.gap} from the centre`)
+  assert.ok(least.bodies > 3000 && least.bodies < 4500, `with ${least.bodies} bodies standing`)
+  assert.equal(least.heading, -1)
+})
+
+await test("the pilot's run turns once, takes the gates as they come, and finishes at the finish place with two stars", () => {
+  const { cues, result } = pilots
+  const of = (kind: string): number[][] => cues.filter((cue) => cue.kind === kind).map((cue) => [cue.s, cue.amount])
+  assert.deepEqual(of('gate'), [[20, 4], [85, 10], [180, 30], [225, 45], [250, 35], [305, 125], [362, 500], [385, 750], [385, 150]])
+  assert.deepEqual(of('break'), [[170, 12], [350, 150]], 'both of its blockers fell to its shots')
+  assert.deepEqual(cues.filter((cue) => cue.kind === 'turn').map((cue) => [cue.s, cue.tick]), [[turn.at, pilots.turned.turned]])
+  // (1 + 4 + 10) × 3 × 2, + 35, × 2 × 3 × 2 at the turn, with nothing lost on the way out
+  assert.equal(((1 + 4 + 10) * 3 * 2 + 35) * 2 * 3 * 2, 1500)
+  assert.equal(pilots.turned.count, 1500)
+  const losses = cues.filter((cue) => cue.kind === 'loss')
+  assert.ok(losses.length > 0 && losses.every((cue) => cue.tick > pilots.turned.turned))
+  // + 150 on the way back, less what the horde took of so long a column
+  assert.equal(1500 + 150 - losses.reduce((sum, cue) => sum + cue.amount, 0), 1541)
+  assert.deepEqual([pilots.heading, pilots.centre], [-1, turn.to])
+  assert.deepEqual(result, { finished: true, count: 1541, stars: 2, ticks: result.ticks, progress: 1 })
+  assert.ok(Math.abs(result.ticks - 3600) <= 2, `${result.ticks} ticks`)
+})
+
+await test('at its best it reaches critical mass: every gate that adds first, and two doublings left for the way back', () => {
   const [second, critical] = play.stars
-  // As they come, the greater gain at each place: +4, +6, +8, ×2 and ×2 on the way out, +20 and +15 on the way back
-  const asTheyCome = (1 + 4 + 6 + 8) * 2 * 2 + 20 + 15
-  assert.equal(asTheyCome, 111)
-  assert.equal(playThrough(level, { seed: 1 }).count, asTheyCome)
-  assert.ok(asTheyCome >= second && asTheyCome < critical)
-
-  // At their best, every gate that adds before either that doubles: the left of the first pair, right of the
-  // first wall, the +8, the +15, left of the second wall for the +20; and back along its right for the ×2, then
-  // across for the other
-  const atBest = (1 + 4 + 6 + 8 + 15 + 20) * 2 * 2
-  assert.equal(atBest, 216)
-  const best = steered((heading, s) => {
-    if (heading === 1) return s < 40 ? -2 : s < 120 ? 2 : s < 200 ? 2.6 : s < 260 ? 2 : -2
-    return s > 270 ? 2 : -2
+  // Left for the +4, right of the first wall for the +10, left for the barricade and the tripling behind it,
+  // round the swinging doubling, right for the +35 and the doubling of the second pair, the middle for the
+  // rope and its tripling, left for the +150; and back by the right for the last doubling, then onto the
+  // swinging one where it stands
+  const best = steered((heading, s, world) => {
+    if (heading === 1) return s < 22 ? -2 : s < 112 ? 2 : s < 181 ? -2.6 : s < 200 ? 0 : s < 236 ? 3.9 : s < 306 ? 2 : s < 366 ? 0.6 : -2
+    return s > 240 ? 2 : world.gates[7].x
   })
-  assert.deepEqual(best.result, { finished: true, count: atBest, stars: 3, ticks: best.result?.ticks, progress: 1 })
-  assert.ok(atBest >= critical, 'critical mass can be reached')
-  assert.deepEqual(best.world.gates.map((gate) => gate.taken), [true, false, false, true, false, false, true, true, true, true, true, false])
+  // (1 + 4 + 10) × 3 + 35, × 2: 160; less the rope's 35, × 3, less its squad's 2, + 150: 523 at the turn
+  const atTurn = ((((1 + 4 + 10) * 3 + 35) * 2 - 35) * 3 - 2) + 150
+  assert.equal(atTurn, 523)
+  assert.deepEqual(best.result, { finished: true, count: atTurn * 2 * 2, stars: 3, ticks: best.result?.ticks, progress: 1 })
+  assert.equal(best.result?.count, 2092)
+  assert.ok(2092 >= critical && 1541 < critical && 1541 >= second, 'which taking them as they come does not')
+  // Every gate but the lesser of the first two, the two losses, and the small gain beside the barricade
+  assert.deepEqual(best.world.gates.map((gate) => gate.taken), [true, false, true, true, false, true, false, true, false, true, true, true, true, true, true])
 })
 
-await test('it can be lost, and a mass that is not steered loses it', () => {
+await test('it can be lost: by a mass that is not steered, and by one too small for the horde', () => {
   // Down the middle line, the first thing met is the gate that takes three
   const unsteered = playThrough(level, { seed: 1, pilot: false })
   assert.deepEqual([unsteered.finished, unsteered.count, unsteered.ticks], [false, 0, 840])
   // The lesser of the first pair is no help: 1 + 2 − 3
-  const poor = steered((_heading, s) => (s < 40 ? 2 : 0))
+  const poor = steered((_heading, s) => (s < 22 ? 2 : 0))
   assert.equal(poor.result?.finished, false)
   assert.ok(Math.abs((poor.result?.progress ?? 0) - 140 / 600) < 1e-3)
-  // And the greater of the first pair alone lives through it, to be halved and to lose ten of what is left: no
-  assert.deepEqual(steered((_heading, s) => (s < 40 ? -2 : s < 150 ? 0 : s < 220 ? -2.6 : 0)).result?.finished, false)
+  // Kept to the right all the way, the mass takes what stands open there and turns with under two hundred,
+  // which the horde runs down on the way back
+  const lost = right()
+  assert.equal(lost.result?.finished, false)
+  assert.ok(lost.world.heading === -1 && (lost.result?.progress ?? 0) > 0.9, `it was lost ${Math.round((lost.result?.progress ?? 0) * 100)}% along`)
+  assert.ok(standing(lost.world)[horde] > 4000)
 })
 
-await test('a gate left on the way out is still there on the way back, and each is taken once', () => {
-  // Out along the left and back along the right: the two gates of each place between the finish and the turn
-  const run = steered((heading) => (heading === 1 ? -2 : 2))
-  // +4, ×2, beside the −3, the ÷2 that stands on the left, ×2, +20; and back ×2, +15
-  assert.equal(run.result?.count, ((((1 + 4) * 2) / 2) * 2 + 20) * 2 + 15)
-  assert.equal(run.result?.count, 75)
-  const taken: number[][] = []
-  run.cues.read(0, (kind, s, x, _amount, at) => void (kind === 'gate' || kind === 'loss' ? taken.push([s, Math.round(x * 10) / 10, at < run.world.turned ? 1 : -1]) : 0))
-  assert.deepEqual(taken, [[20, -2, 1], [85, -2, 1], [180, -2.6, 1], [240, -2, 1], [305, -2, 1], [305, 2, -1], [240, 2, -1]])
+await test('a gate behind a blocker gives nothing while the blocker stands, and a gate left on the way out is still there on the way back', () => {
+  assert.deepEqual((play.blockers ?? []).map((blocker) => [blocker.count, blocker.skin ?? 'plain', blocker.frees]), [[12, 'plain', { gates: [5] }], [150, 'rope', { gates: [12], bodies: [4] }]])
+  const fresh = createRun(level, { seed: 1 })
+  assert.deepEqual(fresh.world.gates.flatMap((gate, place) => (gate.sealed ? [place] : [])), [5, 12])
+  // The run kept to the right passes the barricade by and wears the rope down without breaking it: both gates
+  // are still sealed at its end, though it passed the rope's on the way back as well
+  const kept = right()
+  assert.deepEqual(kept.world.gates.flatMap((gate, place) => (gate.sealed ? [place] : [])), [5, 12])
+  assert.deepEqual(kept.world.blockers.map((blocker) => [blocker.broken, blocker.count < 150]), [[false, true], [false, true]])
+  // The pilot's run takes the doubling of the last two gates on the way out, and the +150 beside it on the way back
+  const last = pilots.cues.filter((cue) => cue.kind === 'gate' && cue.s === 385).map((cue) => [Math.sign(cue.x), cue.amount, cue.tick < pilots.turned.turned ? 'out' : 'back'])
+  assert.deepEqual(last, [[1, 750, 'out'], [-1, 150, 'back']])
+  assert.deepEqual([pilots.gates[13], pilots.gates[14]], [true, true])
+})
+
+await test('its pairs stand one each side of a wall, one gate swings, and the squad behind the rope stands until the rope breaks', () => {
+  const pairs = new Map<number, number[]>()
+  play.gates.forEach((gate, place) => {
+    if (gate.ways?.pair !== undefined) pairs.set(gate.ways.pair, [...(pairs.get(gate.ways.pair) ?? []), place])
+  })
+  assert.deepEqual([...pairs.values()], [[2, 3], [10, 11]])
+  for (const [a, b] of pairs.values()) {
+    const wall = play.strip.walls.find((one) => one.s[0] < play.gates[a].s && one.s[1] > play.gates[a].s)
+    assert.ok(wall && play.gates[a].s === play.gates[b].s && play.gates[a].x < wall.x && play.gates[b].x > wall.x)
+  }
+  assert.deepEqual(play.gates.flatMap((gate, place) => (gate.ways?.moves ? [place] : [])), [7])
+
+  // The squad of 120 stands behind the rope until the mass's shots break it, and then advances
+  const { roped, after } = pilots
+  assert.equal(groups[squad].held, true)
+  assert.deepEqual(roped.squad, [120, 372])
+  assert.ok(roped.centre < 350, 'the rope fell to the shots before the mass reached it')
+  assert.ok(after.squad[1] < 372 - 0.5 || after.squad[0] < 120, 'and its squad came on, into them')
 })

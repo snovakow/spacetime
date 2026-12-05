@@ -207,9 +207,9 @@ try {
 
     const steered = await pool([
       visit('level=greenwood&seed=1&mass=200&at=45', {}),
-      // Unsteered, the count is 187 from the loss on the middle line at 36 seconds; the drag comes after the turn,
-      // at 40, and before the hold
-      visit('level=greenwood&seed=1&mass=200&at=45', { during: (page) => page.until('document.querySelector(".count")?.textContent === "187"', 60000).then(() => sleep(6000)).then(() => page.drag(899, 300, 0, 300, 250)) }),
+      // Unsteered, the count is 551 from the last loss on the middle line at 36 seconds; the drag comes after the
+      // turn, at 40, and before the hold
+      visit('level=greenwood&seed=1&mass=200&at=45', { during: (page) => page.until('document.querySelector(".count")?.textContent === "551"', 60000).then(() => sleep(6000)).then(() => page.drag(899, 300, 0, 300, 250)) }),
     ])
     row('after the turn a drag to the left moves the mass to the left wall', 'webgpu', `data-x ${steered[0].read.x} unsteered, ${steered[1].read.x} with the drag, at tick ${steered[1].read.tick}`, steered[1].read.x < steered[0].read.x && steered[1].read.x <= -3.9)
   }

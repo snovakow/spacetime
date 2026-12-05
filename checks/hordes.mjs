@@ -1,0 +1,564 @@
+// The checks of a horde: Greenwood with its six thousand bodies, played by the pilot on WebGPU and on WebGL 2,
+// against the same run played here in Node. Each prints a row of one table, which is saved beside the
+// screenshots.
+//
+//   node --experimental-strip-types checks/hordes.mjs [base] [part ...]
+//
+// The base is the address of a server of the page, http://localhost:5300/ unless given. The parts are throttle,
+// holds, worst, sizes, rows and heap, all of them unless some are named; with saved beside rows, the pictures of
+// the last run are read again and no page is loaded. Times are read one tab at a time, and mean nothing while
+// anything else is at work on the machine
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { argv } from 'node:process'
+import { fileURLToPath } from 'node:url'
+import { createRun, emptyProgress, startOf, tickLength } from '../src/core/index.ts'
+import { plainBodies, plainShots, plainUnits } from '../src/core/render/crowd/plain.ts'
+import { qualityOf } from '../src/core/render/quality.ts'
+import { game } from '../src/games/spacetime/game.ts'
+import { launch, load, round, sleep } from './drive.mjs'
+
+const given = argv.slice(2)
+const base = given[0]?.startsWith('http') ? given.shift() : 'http://localhost:5300/'
+const parts = new Set(given.length > 0 ? given : ['throttle', 'holds', 'worst', 'sizes', 'rows', 'heap'])
+const shots = fileURLToPath(new URL('./shots/hordes/', import.meta.url))
+mkdirSync(shots, { recursive: true })
+
+const backends = [
+  ['webgpu', ''],
+  ['webgl', '&webgl'],
+]
+const rows = []
+const values = {}
+const row = (check, backend, numbers, pass) => {
+  rows.push(`| ${check} | ${backend} | ${numbers} | ${pass === null ? 'reported' : pass ? 'pass' : 'FAIL'} |`)
+  console.log(rows.at(-1))
+}
+
+// The two ticks the level's own test names: the one in which the mass first draws its fifteen hundred units
+// while the horde still stands, and the one in which the horde stands nearest the mass. And two moments for
+// pictures: one early, where the rig has settled and squads stand in the far band, and the second of those ticks
+const full = 2310
+const nearest = 3165
+const settled = 1338
+const at = (tick) => `level=greenwood&pilot&seed=1&at=${tick / 60}`
+
+// The rules here, as the page plays them: the pilot's run of Greenwood, held at a tick, with the kinds of cue
+// the rules queued in each tick on the way, and how many of its bodies are marked for the other shape
+const level = game.journeys.flatMap((journey) => journey.levels).find((one) => one.id === 'greenwood')
+function heldAt(tick, options = {}) {
+  const run = createRun(level, { ...startOf(game, level, emptyProgress), seed: 1, pilot: true, ...options })
+  const cues = []
+  let place = 0
+  while (run.tick < tick && !run.result) {
+    run.advance(tickLength, { steer: 0, pace: 0 })
+    place = run.cues.read(place, (kind, _s, _x, _amount, when) => (cues[when] ??= new Set()).add(kind))
+  }
+  let marked = 0
+  for (let body = 0; body < run.world.bodies.count; body++) if (run.world.bodies.state[body * 4 + 2] !== 0) marked++
+  return { tick: run.tick, count: run.count, units: run.world.units.count, bodies: run.world.bodies.count, shots: run.world.shots.count, marked, cues }
+}
+
+const isHeld = 'document.querySelector("#stage")?.dataset.held === "true"'
+const sum = (list) => list.reduce((total, one) => total + one, 0)
+const chrome = await launch({ port: 9340, width: 1280, height: 720 })
+
+// The triangles of each crowd's plain shape, from the geometry its own skin makes, and of a sprite's card. None
+// of the three has a simpler shape for the middle band, which is then drawn with the near band's
+const made = { palette: { unit: '#ffffff', threat: '#ffffff', prey: '#ffffff', shot: '#ffffff' }, nodes: { heading: 1 } }
+const trianglesOf = (skin) => {
+  const { geometry } = skin.near(made, {})
+  return (geometry.index ?? geometry.attributes.position).count / 3
+}
+const shape = { units: trianglesOf(plainUnits), bodies: trianglesOf(plainBodies), shots: trianglesOf(plainShots) }
+const card = 2
+// What the three crowds come to in triangles, counted from the instances each band draws
+const triangles = (instances) => sum(Object.keys(shape).map((crowd) => (instances[crowd][0] + instances[crowd][1]) * shape[crowd] + instances[crowd][2] * card))
+// The same instances drawn with no bands: every one its shape
+const unbanded = (instances) => sum(Object.keys(shape).map((crowd) => sum(instances[crowd]) * shape[crowd]))
+
+// Every frame's callbacks timed from outside the game, into an array made once: the frame's own time, which
+// every callback of one frame is handed alike, when the callback began, on the page's clock, and how long it
+// took. And when the hold was reached
+const recorder = `{
+  window.spans = new Float64Array(3 * 16384)
+  window.spanCount = 0
+  const ask = window.requestAnimationFrame.bind(window)
+  window.requestAnimationFrame = (callback) => ask((now) => {
+    const begun = performance.now()
+    callback(now)
+    if (window.spanCount < 16384) { window.spans[3 * window.spanCount] = now; window.spans[3 * window.spanCount + 1] = begun; window.spans[3 * window.spanCount + 2] = performance.now() - begun; window.spanCount++ }
+  })
+  const stage = document.querySelector('#stage')
+  new MutationObserver(() => { if (!window.heldWhen && stage.dataset.held === 'true') window.heldWhen = performance.now() }).observe(stage, { attributes: true, attributeFilter: ['data-held'] })
+}`
+// A few milliseconds of work in a function of a known name, with the page's time as it began: where a CPU
+// profile's samples find the name, the profile's clock is set against the page's
+const marker = '(() => { const at = performance.now(); (function hordesMark() { const until = performance.now() + 5; let spun = 0; while (performance.now() < until) spun++; return spun })(); return at })()'
+
+// Loads an address in a tab and waits for its hold. The CPU's throttle is set once the page has loaded, and the
+// frames that misses are among the sixty the times pass over
+async function visit(page, query, { name, rate = 1, timeout = 240000, record = false, profile = false } = {}) {
+  await page.goto(`${base}?${query}`, 'document.querySelector("#stage")?.dataset.backend')
+  if (record) await page.evaluate(recorder)
+  let markAt = null
+  if (profile) {
+    await page.call('Profiler.enable')
+    await page.call('Profiler.setSamplingInterval', { interval: 200 })
+    await page.call('Profiler.start')
+    markAt = await page.evaluate(marker)
+  }
+  await page.throttle(rate)
+  await page.until(isHeld, timeout)
+  const taken = profile ? (await page.call('Profiler.stop')).profile : null
+  // A frame more, so that the picture is the one the attributes were read from
+  await sleep(150)
+  const picture = await page.shot(name ? `${shots}${name}.png` : undefined)
+  const read = await page.attributes()
+  const spans = record ? await page.evaluate('({ held: window.heldWhen, spans: Array.from(window.spans.subarray(0, 3 * window.spanCount)) })') : null
+  await page.throttle(1)
+  const log = page.log.filter((line) => /^(exception|log error|error)/.test(line) && !/favicon|404/.test(line))
+  return { read, picture, log, spans, profile: taken, markAt }
+}
+
+// The frames of a run to a hold, each with the tick it drew: counted back from the hold at sixty ticks a second.
+// The callbacks of one frame are one frame, from the first's beginning to the last's end: the renderer keeps a
+// callback of its own beside the game's. The frames of the first sixty ticks are passed over, as the read-out
+// passes over the first sixty frames, and so is the frame of the hold itself, in which the read-out is written
+function framesOf(got, tick) {
+  const frames = []
+  let last = null
+  let lastNow = -1
+  for (let place = 0; place < got.spans.length; place += 3) {
+    const now = got.spans[place]
+    const begun = got.spans[place + 1]
+    const took = got.spans[place + 2]
+    if (begun + took > got.held - 1) break
+    if (last && now === lastNow) {
+      last.took = begun + took - last.begun
+      continue
+    }
+    lastNow = now
+    const drew = Math.round(tick - (got.held - begun) * 0.06)
+    last = drew >= 60 ? { begun, took, tick: drew } : null
+    if (last) frames.push(last)
+  }
+  return frames
+}
+const longest = (frames, many = 1) => frames.toSorted((a, b) => b.took - a.took).slice(0, many)
+
+// The kinds of cue the rules queue within three ticks of a tick, each marked where the run had queued none of
+// its kind before: a frame that draws a thing for the first time builds what draws it
+function cuesNear(cues, tick) {
+  const kinds = new Set()
+  for (let when = Math.max(0, tick - 3); when <= tick + 3; when++) for (const kind of cues[when] ?? []) kinds.add(kind)
+  const before = cues.slice(0, Math.max(0, tick - 3))
+  return [...kinds].map((kind) => (before.some((set) => set?.has(kind)) ? kind : `${kind} (the run's first)`)).join(', ') || 'none'
+}
+const said = (frame) => `${round(frame.took, 1)} ms at tick ${frame.tick}`
+
+// A CPU profile's samples, each with the page's time it was taken at, the milliseconds it stands for and the
+// function that was running. A sample stands for the time since the one before it, and for no more than a
+// millisecond: where the profile holds none for a while, as between frames, that time is no function's
+function samplesOf(profile, markAt) {
+  const names = new Map(profile.nodes.map((node) => [node.id, `${node.callFrame.functionName || '(anonymous)'}${node.callFrame.url ? ` ${node.callFrame.url.replace(/\?.*$/, '').replace(/^.*\//, '')}` : ''}`]))
+  let time = profile.startTime
+  const samples = profile.samples.map((id, place) => {
+    time += profile.timeDeltas[place]
+    return { time: time / 1000, weight: Math.min(1, profile.timeDeltas[place] / 1000), name: names.get(id) }
+  })
+  const mark = samples.find((sample) => sample.name.startsWith('hordesMark'))
+  if (!mark) throw new Error('The profile holds no sample of the marker, so its clock cannot be set against the page')
+  const offset = mark.time - markAt
+  for (const sample of samples) sample.time -= offset
+  return samples
+}
+
+// A span of known work, for a page to time: so many square roots
+const known = `
+  window.work = (n) => { let sum = 0; for (let i = 0; i < n; i++) sum += Math.sqrt(i * 1.0001); return sum }
+  // The work back to back, each span timed: the mean and the worst
+  window.tight = (n, times) => {
+    let total = 0, worst = 0, keep = 0
+    for (let time = 0; time < times; time++) { const from = performance.now(); keep += work(n); const took = performance.now() - from; total += took; if (took > worst) worst = took }
+    return { mean: total / times, worst, keep: keep > 0 }
+  }
+  // The work as the game's frame has it and times it: a frame takes as many ticks as its seconds hold, each a
+  // span of the work, and then a span for the drawing; the first sixty frames are passed over
+  window.framed = (tickWork, drawWork, frames) => new Promise((done) => {
+    let last = performance.now(), owed = 0, count = 0, stepSum = 0, stepCount = 0, stepWorst = 0, frameSum = 0, frameCount = 0, frameWorst = 0, keep = 0
+    const started = performance.now()
+    const frame = (now) => {
+      const begun = performance.now()
+      owed += Math.min(0.25, (now - last) / 1000)
+      last = now
+      let ticks = 0
+      const stepped = performance.now()
+      while (owed >= 1 / 60) { keep += work(tickWork); owed -= 1 / 60; ticks++ }
+      if (ticks > 0 && count >= 60) { const each = (performance.now() - stepped) / ticks; stepSum += each * ticks; stepCount += ticks; if (each > stepWorst) stepWorst = each }
+      keep += work(drawWork)
+      if (count >= 60) { const took = performance.now() - begun; frameSum += took; frameCount++; if (took > frameWorst) frameWorst = took }
+      if (++count < frames) requestAnimationFrame(frame)
+      else done({ step: [stepSum / stepCount, stepWorst], frame: [frameSum / frameCount, frameWorst], frames: frameCount / ((performance.now() - started) / 1000), keep: keep > 0 })
+    }
+    requestAnimationFrame(frame)
+  })
+`
+
+// Two pictures row by row: for each row its mean difference a channel, and the share of its pixels that differ
+// by more than 24 on any channel, plain and edge-aware. The edge-aware share is counted as the driver's own
+// compare counts it: such a pixel only where, on some channel, its value in one picture lies more than 24
+// outside the range the other spans over the three by three pixels around its place, read both ways
+const byRow = `
+  window.rowsOf = async (a, b) => {
+    const read = async (png) => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,' + png
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const context = canvas.getContext('2d', { willReadFrequently: true })
+      context.drawImage(image, 0, 0)
+      return context.getImageData(0, 0, image.width, image.height)
+    }
+    const [one, two] = [await read(a), await read(b)]
+    const { width, height } = one
+    const outside = (own, other, x, y) => {
+      const at = (y * width + x) * 4
+      for (let c = 0; c < 3; c++) {
+        let low = 255
+        let high = 0
+        for (let j = Math.max(0, y - 1); j <= Math.min(height - 1, y + 1); j++) {
+          for (let i = Math.max(0, x - 1); i <= Math.min(width - 1, x + 1); i++) {
+            const value = other.data[(j * width + i) * 4 + c]
+            if (value < low) low = value
+            if (value > high) high = value
+          }
+        }
+        if (own.data[at + c] > high + 24 || own.data[at + c] < low - 24) return true
+      }
+      return false
+    }
+    const means = []
+    const shares = []
+    const edges = []
+    for (let y = 0; y < height; y++) {
+      let total = 0
+      let differ = 0
+      let edge = 0
+      for (let x = 0; x < width; x++) {
+        const at = (y * width + x) * 4
+        let worst = 0
+        for (let c = 0; c < 3; c++) { const d = Math.abs(one.data[at + c] - two.data[at + c]); total += d; if (d > worst) worst = d }
+        if (worst > 24) { differ++; if (outside(one, two, x, y) || outside(two, one, x, y)) edge++ }
+      }
+      means.push(total / (width * 3))
+      shares.push(differ / width)
+      edges.push(edge / width)
+    }
+    return { means, shares, edges }
+  }
+`
+
+try {
+  if (parts.has('throttle')) {
+    // Before a throttled time is read: the throttle against a span of known work, back to back and once a
+    // frame, on a blank page; then on the game's own page, beside what its read-out says of the frame and step
+    const page = await chrome.page()
+    await page.evaluate(known)
+    const sizes = [20000, 400000, 4000000]
+    for (const rate of [1, 4, 1, 4]) {
+      await page.throttle(rate)
+      const tight = []
+      for (const size of sizes) tight.push(round((await page.evaluate(`tight(${size}, ${size > 1e6 ? 30 : 300})`)).mean))
+      const framed = []
+      for (const [tick, draw] of [[20000, 100000], [400000, 400000]]) {
+        const got = await page.evaluate(`framed(${tick}, ${draw}, 300)`)
+        framed.push(`a tick of ${tick} and a drawing of ${draw}: step ${round(got.step[0])}, frame ${round(got.frame[0])}, at ${round(got.frames, 1)} frames a second`)
+      }
+      values[`throttle-blank-${rate}-${rows.length}`] = { tight, framed }
+      row(`known work on a blank page${rate > 1 ? `, CPU throttled ${rate} times` : ''}`, 'either', `back to back, ms for ${sizes.join(', ')} square roots: ${tight.join(', ')}; once a frame, ${framed.join('; ')}`, null)
+    }
+    await page.throttle(1)
+    await page.close()
+    for (const [backend, flag] of backends) {
+      for (const rate of [1, 4, 1, 4]) {
+        const tab = await chrome.page()
+        await tab.goto(`${base}?${at(840)}${flag}${rate > 1 ? '&tier=phone' : ''}`, 'document.querySelector("#stage")?.dataset.backend')
+        await tab.throttle(rate)
+        await tab.evaluate(known)
+        await tab.evaluate('window.frames = 0; window.since = performance.now(); (function count() { window.frames++; requestAnimationFrame(count) })()')
+        await tab.until(isHeld, 240000)
+        const frames = await tab.evaluate('window.frames / ((performance.now() - window.since) / 1000)')
+        const read = await tab.attributes()
+        const proof = await tab.evaluate('tight(400000, 100)')
+        values[`throttle-game-${backend}-${rate}-${rows.length}`] = { frame: read.frameMs, step: read.stepMs, frames, proof }
+        row(`the game's page to tick 840${rate > 1 ? `, CPU throttled ${rate} times` : ''}`, backend, `data-frame-ms ${JSON.stringify(read.frameMs)}, data-step-ms ${JSON.stringify(read.stepMs)} (mean, worst), ${round(frames, 1)} frames a second; 400000 square roots back to back on that page ${round(proof.mean)} ms`, null)
+        await tab.close()
+      }
+    }
+  }
+
+  if (parts.has('holds')) {
+    // The two ticks the level's test names, each plain and as the phone's stand-in has it. At the first, the
+    // instances drawn are the bodies the rules hold; at the second, no band's near part passes its cap. Each
+    // load names its own worst frame, by the tick it drew and what the rules queued there. The stand-in is then
+    // read: the read-out cannot show the throttle on spans this short, so a mean is taken as the larger of four
+    // times the plain one and the throttled one, and the worst frame as the throttled load measured it
+    const cap = qualityOf('full').bands.nearCap
+    const page = await chrome.page()
+    for (const [backend, flag] of backends) {
+      for (const [tick, what] of [[full, 'the mass first draws 1,500 units, the horde standing'], [nearest, 'the horde stands nearest the mass']]) {
+        const expected = heldAt(tick)
+        for (const rate of [1, 4]) {
+          const one = await visit(page, `${at(tick)}${flag}${rate > 1 ? '&tier=phone' : ''}`, { name: rate === 1 ? `hold-${tick}-${backend}` : undefined, rate, record: true })
+          const read = one.read
+          const frames = framesOf(one.spans, tick)
+          const worst = longest(frames, 3)
+          values[`hold-${tick}-${backend}-${rate}`] = { ...read, worstFrames: worst, framesOver8: frames.filter((frame) => frame.took > 8).length }
+          const drawn = Object.fromEntries(Object.entries(read.instances).map(([crowd, bands]) => [crowd, sum(bands)]))
+          const matches = read.backend === backend && read.tick === expected.tick && read.count === expected.count && drawn.units === expected.units && drawn.bodies === expected.bodies && drawn.shots === expected.shots
+          const capped = Object.values(read.instances).every((bands) => bands[0] <= cap)
+          row(
+            `tick ${tick}, where ${what}${rate > 1 ? ', CPU throttled 4 times' : ''}`,
+            backend,
+            `count ${read.count}; data-instances ${JSON.stringify(read.instances)}, in all ${JSON.stringify(drawn)} against the rules' ${JSON.stringify({ units: expected.units, bodies: expected.bodies, shots: expected.shots })}; the near band at most ${Math.max(...Object.values(read.instances).map((bands) => bands[0]))} of a cap of ${cap}; triangles of the three crowds, counted from those instances and each plain shape (a unit ${shape.units}, a body ${shape.bodies}, a shot ${shape.shots}, a card ${card}; bodies of the other shape ${expected.marked}): ${triangles(read.instances)}, and ${unbanded(read.instances)} with no bands; data-step-ms ${JSON.stringify(read.stepMs)}, data-frame-ms ${JSON.stringify(read.frameMs)} (mean, worst, over the run to the hold); the longest frames, each callback timed from outside the game: ${worst.map(said).join(', ')}; the rules' cues within three ticks of the longest: ${cuesNear(expected.cues, worst[0].tick)}; frames over 8 ms: ${frames.filter((frame) => frame.took > 8).length} of ${frames.length}; draws ${JSON.stringify(read.draws)}${one.log.length > 0 ? `; logged: ${one.log.join(' / ')}` : ''}`,
+            matches && capped && one.log.length === 0,
+          )
+        }
+        const plain = values[`hold-${tick}-${backend}-1`]
+        const slow = values[`hold-${tick}-${backend}-4`]
+        const step = Math.max(4 * plain.stepMs[0], slow.stepMs[0])
+        const frame = Math.max(4 * plain.frameMs[0], slow.frameMs[0])
+        row(
+          `the phone's stand-in at tick ${tick}`,
+          backend,
+          `the step's mean ${round(step)} ms (plain ${plain.stepMs[0]}, throttled ${slow.stepMs[0]})${tick === full ? ' against a line of 8' : ''}; the frame's mean ${round(frame)} ms (plain ${plain.frameMs[0]}, throttled ${slow.frameMs[0]}) against 16.7; the worst frame ${slow.frameMs[1]} ms throttled (plain ${plain.frameMs[1]}) against 33`,
+          (tick !== full || step <= 8) && frame < 16.7 && slow.frameMs[1] < 33,
+        )
+      }
+    }
+    await page.close()
+  }
+
+  if (parts.has('worst')) {
+    // What each hold's worst frame is: the same loads again with a CPU profile taken beside the frames' times, a
+    // sample each fifth of a millisecond. The worst frame's samples say what ran in it, a collection among them
+    // by the engine's own name for one; and every collection of the run is set against the frame it fell in, or
+    // between two
+    const page = await chrome.page()
+    for (const [backend, flag] of backends) {
+      for (const tick of [full, nearest]) {
+        const expected = heldAt(tick)
+        for (const rate of [1, 4]) {
+          const one = await visit(page, `${at(tick)}${flag}${rate > 1 ? '&tier=phone' : ''}`, { rate, record: true, profile: true })
+          await page.call('Profiler.disable')
+          const frames = framesOf(one.spans, tick)
+          const samples = samplesOf(one.profile, one.markAt)
+          const within = (frame) => samples.filter((sample) => sample.time >= frame.begun && sample.time <= frame.begun + frame.took)
+          const frameAt = (time) => frames.find((frame) => time >= frame.begun && time <= frame.begun + frame.took)
+          const isCollection = (sample) => sample.name.startsWith('(garbage collector)')
+          const [worst, ...next] = longest(frames, 4)
+          // What ran in a frame: a sample that is the frame's first stands for no more than the frame had run
+          // by then
+          const ranIn = (frame) => {
+            const tally = new Map()
+            for (const sample of within(frame)) tally.set(sample.name, (tally.get(sample.name) ?? 0) + Math.min(sample.weight, sample.time - frame.begun))
+            return [...tally.entries()].toSorted((a, b) => b[1] - a[1])
+          }
+          const listed = (ran, many) => ran.slice(0, many).map(([name, took]) => `${name} ${round(took, 2)}`).join(', ') || 'no sample'
+          const collectedIn = (ran) => round(ran.find(([name]) => name.startsWith('(garbage collector)'))?.[1] ?? 0, 2)
+          const ran = ranIn(worst)
+          const collected = collectedIn(ran)
+          // The run's collections: samples of the collector one after another, with no gap between them, are
+          // one collection, set against the frame it began in
+          const collections = []
+          const begins = frames[0].begun
+          for (let place = 0; place < samples.length; place++) {
+            const sample = samples[place]
+            if (!isCollection(sample) || sample.time < begins) continue
+            const last = collections.at(-1)
+            if (last && place === last.end + 1 && sample.time - last.until < 1) {
+              last.end = place
+              last.until = sample.time
+              last.took += sample.weight
+            } else {
+              const frame = frameAt(sample.time)
+              collections.push({ time: sample.time, until: sample.time, end: place, took: frame ? Math.min(sample.weight, sample.time - frame.begun) : sample.weight, frame })
+            }
+          }
+          const gaps = one.profile.timeDeltas.toSorted((a, b) => a - b)
+          // Collections counted, with those that began inside a frame and the longest of them
+          const counted = (list) => {
+            const inFrames = list.filter((collection) => collection.frame)
+            const longestIn = inFrames.toSorted((a, b) => b.took - a.took)[0]
+            return { count: list.length, ms: round(sum(list.map((collection) => collection.took)), 1), inFrames: inFrames.length, longestIn, text: `${list.length}, ${round(sum(list.map((collection) => collection.took)), 1)} ms in all, ${inFrames.length} of them inside a frame${longestIn ? `, the longest of those ${round(longestIn.took, 2)} ms in a frame of ${said(longestIn.frame)}` : ''}` }
+          }
+          const whole = counted(collections)
+          // The stretch in which the mass draws its fifteen hundred units: from the first of the two ticks on
+          const from = frames.find((frame) => frame.tick >= full)?.begun ?? Infinity
+          const late = tick > full ? counted(collections.filter((collection) => collection.time >= from)) : null
+          const others = next.map((frame) => {
+            const its = ranIn(frame)
+            return { frame, cues: cuesNear(expected.cues, frame.tick), ran: its.slice(0, 6), collected: collectedIn(its) }
+          })
+          values[`worst-${tick}-${backend}-${rate}`] = { read: one.read, worst, ran: ran.slice(0, 12), collected, collections: whole, late, others }
+          row(
+            `the worst frame of the run to tick ${tick}${rate > 1 ? ', CPU throttled 4 times' : ''}, with a CPU profile beside it`,
+            backend,
+            `${said(worst)} (the read-out's worst ${one.read.frameMs[1]}, its mean ${one.read.frameMs[0]}); the rules' cues within three ticks: ${cuesNear(expected.cues, worst.tick)}; what ran in it, ms by the profile: ${listed(ran, 6)}; a collection in it: ${collected > 0 ? `${collected} ms` : 'none'}; the profile's samples ${samples.length}, ${round(gaps[gaps.length >> 1] / 1000, 2)} ms apart by the median; the run's collections: ${whole.text}${late ? `; of them from tick ${full} on, with the mass at 1,500 units: ${late.text}` : ''}; the next longest frames: ${others.map((other) => `${said(other.frame)} (cues ${other.cues}; ${listed(other.ran, 3)}; a collection ${other.collected > 0 ? `${other.collected} ms` : 'none'})`).join(' / ')}`,
+            null,
+          )
+        }
+      }
+    }
+    await page.close()
+  }
+
+  if (parts.has('sizes')) {
+    // The frame's time against the size of the horde, with the bands and without them, held after the turn with
+    // the horde on the move. The rules lay only as many bodies as the address allows. The read-out times the
+    // page's own work to the end of the render call and not the graphics card's, so what the bands save is given
+    // as triangles too, counted from the instances each band draws; the times are reported, and judged nowhere
+    const page = await chrome.page()
+    const tick = 2700
+    for (const [backend, flag] of backends) {
+      for (const horde of [0, 2000, 6400]) {
+        const found = {}
+        for (const bands of ['on', 'off']) {
+          const one = await visit(page, `${at(tick)}${flag}&horde=${horde}${bands === 'off' ? '&bands=off' : ''}`)
+          found[bands] = one.read
+          values[`size-${backend}-${horde}-${bands}`] = one.read
+        }
+        const bodies = sum(found.on.instances.bodies)
+        // What a step sends of the bodies' rows: twelve floats a row
+        row(
+          `frame against horde size at tick ${tick}: ${bodies} bodies standing of ${horde === 6400 ? 'the whole level' : `a cap of ${horde}`}`,
+          backend,
+          `bands on: data-frame-ms ${JSON.stringify(found.on.frameMs)}, step ${JSON.stringify(found.on.stepMs)}, instances by band ${JSON.stringify(found.on.instances)}, triangles of the three crowds ${triangles(found.on.instances)}; bands off: data-frame-ms ${JSON.stringify(found.off.frameMs)}, step ${JSON.stringify(found.off.stepMs)}, instances ${JSON.stringify(found.off.instances)}, triangles ${triangles(found.off.instances)}; the bands save ${triangles(found.off.instances) - triangles(found.on.instances)} triangles, counted from the instances and each plain shape (a unit ${shape.units}, a body ${shape.bodies}, a shot ${shape.shots}, a card ${card}); the bodies' rows sent a step ${round((bodies * 48) / 1024, 1)} KiB`,
+          null,
+        )
+      }
+    }
+    await page.close()
+  }
+
+  if (parts.has('rows')) {
+    // The picture with the bands against the picture without them, row by row, read as two backends' pictures
+    // are: each row by its mean and by its share counted edge-aware, against its own floor, which is the same
+    // moment loaded twice with the bands. A row differs where its mean passes the floor's by more than 4 or its
+    // edge-aware share the floor's share by more than a hundredth, and is the same where neither passes it by
+    // more than 1 and a thousandth. A row between the two is unsettled, and the moment is then taken again from
+    // fresh loads. The plain share is given beside them. With saved among the parts, the pictures of the last
+    // run are read again and no page is loaded
+    const bench = await chrome.page()
+    await bench.evaluate(byRow)
+    const compare = (a, b) => bench.evaluate(`rowsOf(${JSON.stringify(a)}, ${JSON.stringify(b)})`)
+    const mean = (list) => sum(list) / list.length
+    const some = (list) => (list.length > 0 ? ` (${list.slice(0, 16).join(', ')}${list.length > 16 ? ', and more' : ''})` : '')
+    const greatest = (list, floors) => list.reduce((best, _, y) => (list[y] - floors[y] > list[best] - floors[best] ? y : best), 0)
+    // One reading of three pictures: with the bands, with them again, and without them
+    const reading = async (on, again, off) => {
+      const floor = await compare(on, again)
+      const found = await compare(on, off)
+      const whole = await chrome.compare(on, off)
+      const wholeFloor = await chrome.compare(on, again)
+      const differ = []
+      const unsettled = []
+      for (let y = 0; y < found.means.length; y++) {
+        const overMean = found.means[y] - floor.means[y]
+        const overShare = found.edges[y] - floor.shares[y]
+        if (overMean > 4 || overShare > 0.01) differ.push(y)
+        else if (overMean > 1 || overShare > 0.001) unsettled.push(y)
+      }
+      // The rows' own numbers come to what the driver's compare gives for the whole picture, or the two count
+      // differently
+      const agrees = Math.abs(mean(found.means) - whole.mean) < 1e-6 && Math.abs(mean(found.shares) - whole.share) < 1e-9 && Math.abs(mean(found.edges) - whole.edge) < 1e-9
+      const byMean = greatest(found.means, floor.means)
+      const byEdge = greatest(found.edges, floor.shares)
+      const byShare = greatest(found.shares, floor.shares)
+      const text = `rows that differ ${differ.length}${some(differ)}; unsettled ${unsettled.length}${some(unsettled)}; the same ${found.means.length - differ.length - unsettled.length}; the greatest of any row over its floor: mean ${round(found.means[byMean])} over ${round(floor.means[byMean])} (row ${byMean}), edge-aware share ${round(found.edges[byEdge], 5)} over a floor's share of ${round(floor.shares[byEdge], 5)} (row ${byEdge}), plain share ${round(found.shares[byShare], 5)} over ${round(floor.shares[byShare], 5)} (row ${byShare}); the whole picture: mean ${round(whole.mean)}, edge-aware share ${round(whole.edge, 5)}, plain share ${round(whole.share, 5)}, over a floor of mean ${round(wholeFloor.mean)}, share ${round(wholeFloor.share, 5)}; the rows come to the driver's own compare of the whole: ${agrees}`
+      const kept = { differ, unsettled, agrees, means: found.means.map((one) => round(one)), edges: found.edges.map((one) => round(one, 5)), shares: found.shares.map((one) => round(one, 5)), floorMeans: floor.means.map((one) => round(one)), floorShares: floor.shares.map((one) => round(one, 5)) }
+      return { differ, unsettled, agrees, text, kept }
+    }
+    for (const [tick, what] of [[settled, 'squads in the far band before the turn'], [nearest, 'the horde nearest, after the turn']]) {
+      for (const [backend, flag] of backends) {
+        const takes = []
+        let instances = null
+        for (const take of ['', '-retake']) {
+          const names = ['bands', 'bands-again', 'no-bands'].map((name) => `rows-${tick}-${backend}-${name}${take}`)
+          let pictures
+          if (parts.has('saved')) pictures = names.map((name) => load(`${shots}${name}.png`))
+          else {
+            const tabs = [await chrome.page(), await chrome.page(), await chrome.page()]
+            const seen = await Promise.all(tabs.map((tab, place) => visit(tab, `${at(tick)}${flag}${place === 2 ? '&bands=off' : ''}`, { name: names[place] })))
+            for (const tab of tabs) await tab.close()
+            pictures = seen.map((one) => one.picture)
+            instances = seen[0].read.instances
+          }
+          takes.push(await reading(...pictures))
+          if (parts.has('saved') || takes.at(-1).unsettled.length === 0) break
+        }
+        const [first, second] = takes
+        const stays = second ? first.unsettled.filter((y) => second.unsettled.includes(y) || second.differ.includes(y)) : []
+        values[`rows-${tick}-${backend}`] = { first: first.kept, second: second?.kept ?? null, stays }
+        row(
+          `bands against no bands at tick ${tick}, ${what}, by row${parts.has('saved') ? ', the saved pictures read again' : ''}`,
+          backend,
+          `${first.text}${second ? `; taken again from fresh loads: ${second.text}; rows unsettled the first time and not the same the second: ${stays.length}${some(stays)}` : ''}${instances ? `; instances with bands ${JSON.stringify(instances)}` : ''}`,
+          takes.every((take) => take.differ.length === 0 && take.agrees),
+        )
+      }
+    }
+    await bench.close()
+  }
+
+  if (parts.has('heap')) {
+    // What a pilot run makes on the heap under src/, by layer and by function: thirty seconds from its first
+    // second, with the horde standing; twenty from its thirty-eighth, with the mass at fifteen hundred units and
+    // the horde woken and on the move; and two seconds of each with every allocation kept, so that a sample's
+    // size is the size of what was made: a number the engine boxed is twelve bytes. A size that comes back in one
+    // function at a tenth of the ticks or more is something the code makes, and fails. One that comes once or
+    // twice in the span is listed, to be read against its function's body: the engine makes things of its own in
+    // whatever function it happens to be compiling
+    const layer = (url) => (/\/src\/core\/rules\//.test(url) ? 'rules' : /\/src\/core\/render\//.test(url) ? 'render' : /\/src\/core\/(shell|input)\//.test(url) ? 'shell' : /\/src\//.test(url) ? 'other src' : null)
+    const page = await chrome.page()
+    for (const [backend, flag] of backends) {
+      for (const [from, seconds, interval] of [
+        [1, 30, 1024],
+        [38, 20, 1024],
+        [10, 2, 1],
+        [40, 2, 1],
+      ]) {
+        await page.goto(`${base}?level=greenwood&pilot&seed=1${flag}`, 'document.querySelector(".count") && !document.querySelector(".count").hidden')
+        await sleep(from * 1000)
+        const samples = await page.heap(seconds, interval)
+        const ticks = seconds * 60
+        const sums = {}
+        const odd = new Map()
+        const named = new Map()
+        for (const sample of samples) {
+          const where = layer(sample.url)
+          if (!where) continue
+          sums[where] = (sums[where] ?? 0) + sample.size
+          const key = `${sample.name} ${sample.url.replace('/src/core/', '')}:${sample.line}`
+          named.set(key, (named.get(key) ?? 0) + sample.size)
+          if (interval === 1 && sample.size !== 12) odd.set(`${sample.size} bytes in ${key}`, (odd.get(`${sample.size} bytes in ${key}`) ?? 0) + 1)
+        }
+        const perTick = Object.fromEntries(Object.entries(sums).map(([where, bytes]) => [where, round(bytes / ticks, 1)]))
+        const functions = [...named.entries()].sort((a, b) => b[1] - a[1]).map(([key, bytes]) => [key, round(bytes / ticks, 1)])
+        values[`heap-${backend}-${from}-${seconds}-${interval}`] = { perTick, functions, odd: [...odd.entries()] }
+        const steady = [...odd.values()].some((count) => count >= ticks / 10)
+        if (interval === 1) row(`heap: every allocation for ${seconds} s of a pilot run, from its second ${from}`, backend, `bytes a tick under src/ ${JSON.stringify(perTick)}; samples under src/ other than twelve bytes: ${[...odd.entries()].map(([key, count]) => `${count} of ${key}`).join('; ') || 'none'}`, odd.size === 0 ? true : steady ? false : null)
+        else row(`heap: ${seconds} s of a pilot run, from its second ${from}, a sample each ${interval} bytes`, backend, `bytes a tick under src/ ${JSON.stringify(perTick)}; functions: ${functions.slice(0, 12).map(([key, bytes]) => `${key} ${bytes}`).join('; ') || 'none'}`, null)
+      }
+    }
+    await page.close()
+  }
+} finally {
+  // Named for the parts run, so that a run of some parts keeps what a run of the others wrote
+  const named = [...parts].join('-')
+  writeFileSync(`${shots}table-${named}.md`, `| Check | Backend | Numbers | |\n| --- | --- | --- | --- |\n${rows.join('\n')}\n`)
+  writeFileSync(`${shots}values-${named}.json`, JSON.stringify(values, null, 1))
+  await chrome.close()
+}
