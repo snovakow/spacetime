@@ -32,6 +32,8 @@ Drag across the screen to steer, from wherever the drag begins: one screen width
 
 You need Node.js 22.12 or later, and a browser with WebGPU or WebGL 2. Then run `npm install`, followed by `npm run dev`, and open the address it prints.
 
+To play it on an iPhone, run `node checks/secure.mjs` on a Mac instead. It starts the dev server and serves it over HTTPS on the local network, under a certificate it makes itself, since Safari on an iPhone runs the page far too slowly from a plain-HTTP address and offers WebGPU only over HTTPS. It prints the address to open on the phone, and how to accept the certificate there.
+
 The scene draws with WebGPU where the browser has it, and with WebGL 2 elsewhere. Adding `?webgl` to the address draws with WebGL 2 anyway, to compare the two. The browser's console says which of the two is drawing.
 
 Adding `?debug` opens the debug view: a frame meter, and a leva panel whose switch adds an orbit camera to look at the game from anywhere. The address takes other flags too, which let the checks play the page with no one at the controls; `src/core/shell/flags.ts` lists them.
