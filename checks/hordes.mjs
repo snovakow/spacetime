@@ -266,6 +266,261 @@ const byRow = `
   }
 `
 
+// The run's own ticks, read in the page. The host the page's game was handed is found from the stage's wrapper,
+// through React's own record of the tree, and a listener of the host's frames counts the runs that come into
+// play and keeps the tick of the one in play. reach() settles in the frame in which the nth run comes to a tick,
+// so a window opens and shuts between two frames, where the run stands and not where the page's clock does: a
+// run that starts later still holds the same span of its course. What this makes is no file's under src/, and is
+// counted nowhere
+const watcher = `(() => {
+  if (window.watched) return true
+  const element = document.querySelector('#stage')
+  const key = element && Object.keys(element).find((name) => name.startsWith('__reactFiber$'))
+  let host = null
+  for (let fiber = key ? element[key] : null; fiber && !host; fiber = fiber.return) host = fiber.memoizedProps?.host ?? null
+  if (!host) return false
+  const watched = { host, run: null, runs: 0, tick: -1, wanted: null }
+  host.onFrame((view) => {
+    if (view.run !== watched.run) { watched.run = view.run; if (view.run) watched.runs++ }
+    watched.tick = view.run ? view.tick : -1
+    const wanted = watched.wanted
+    if (wanted && watched.runs === wanted.runs && watched.tick >= wanted.tick) { watched.wanted = null; wanted.done(watched.tick) }
+  })
+  window.watched = watched
+  window.reach = (runs, tick) => new Promise((done) => {
+    if (watched.runs === runs && watched.tick >= tick) done(watched.tick)
+    else watched.wanted = { runs, tick, done }
+  })
+  return true
+})()`
+// A second run of the level on the same page load, with no reload between, started as the page starts one
+const secondRun = 'watched.host.actions.play(watched.host.store.getState().level)'
+
+// Every allocation of the nth run of a page from one of its ticks to another, sampled every byte with those
+// since collected kept: each sample's size, and the function that made it, by its name, file, line and column.
+// It gives the tick the run stood at once the sampling had begun, and the tick of the frame in which it was
+// asked to stop, the stop being sent at once; the tick read once the profile has come back would be later,
+// since a profile of every allocation takes a while to build and send
+async function everyAllocation(page, runs, from, to) {
+  await page.evaluate(`reach(${runs}, ${from})`)
+  await page.call('HeapProfiler.enable')
+  await page.call('HeapProfiler.startSampling', { samplingInterval: 1, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true })
+  const opened = await page.evaluate('watched.tick')
+  const shut = await page.evaluate(`reach(${runs}, ${to})`)
+  const { profile } = await page.call('HeapProfiler.stopSampling')
+  const nodes = new Map()
+  const walk = (node) => {
+    const frame = node.callFrame
+    nodes.set(node.id, { name: frame.functionName || '(anonymous)', source: frame.url, url: frame.url.replace(/^https?:\/\/[^/]+/, '').replace(/\?.*$/, ''), line: frame.lineNumber + 1, column: frame.columnNumber })
+    for (const below of node.children) walk(below)
+  }
+  walk(profile.head)
+  return { opened, shut, samples: profile.samples.map((sample) => ({ size: sample.size, ...nodes.get(sample.nodeId) })) }
+}
+
+// Whether a function's body allocates anything, read from the text the page was served, at the line and column
+// the profile gives for the function. The text is read as tokens, and the body is taken to allocate where it
+// holds any of: a new object, an array or object written out, a function or class made inside it, a spread, a
+// template with a value in it, a regular expression, a string joined to another written out, a loop over an
+// iterator, an await or a yield, arguments, a call of one of the built-ins that make or may grow something, or
+// where it is async or a generator. An error made as the function throws is passed over, since a throw ends the
+// run, which the page would show. What the reading cannot see is a sum of two strings held in names, which reads
+// as a sum of numbers; and a body it cannot find, an arrow's body that is one expression among them, is not read
+const served = new Map()
+const allocatingCalls = new Set(['map', 'filter', 'slice', 'splice', 'concat', 'split', 'join', 'flat', 'flatMap', 'from', 'of', 'keys', 'values', 'entries', 'fromEntries', 'assign', 'create', 'bind', 'toString', 'toFixed', 'toPrecision', 'padStart', 'padEnd', 'repeat', 'replace', 'replaceAll', 'trim', 'trimStart', 'trimEnd', 'toUpperCase', 'toLowerCase', 'substring', 'substr', 'charAt', 'subarray', 'toSorted', 'toReversed', 'toSpliced', 'with', 'sort', 'push', 'unshift', 'set', 'add', 'then', 'catch', 'finally', 'match', 'matchAll', 'exec', 'stringify', 'parse', 'getOwnPropertyNames'])
+const allocatingGlobals = new Set(['String', 'Array', 'Object', 'Symbol', 'Promise', 'structuredClone'])
+const leadingWords = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await', 'const', 'let', 'var'])
+function tokensOf(text, start) {
+  const list = []
+  let cursor = start
+  let depth = 0
+  const word = /[A-Za-z_$\u0080-\uffff]/
+  const marks = ['...', '===', '!==', '**=', '>>>', '<<=', '>>=', '&&=', '||=', '??=', '=>', '==', '!=', '<=', '>=', '&&', '||', '??', '?.', '++', '--', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '**', '<<', '>>']
+  while (cursor < text.length) {
+    const c = text[cursor]
+    if (/\s/.test(c)) {
+      cursor++
+      continue
+    }
+    if (c === '/' && text[cursor + 1] === '/') {
+      cursor = text.indexOf('\n', cursor)
+      if (cursor < 0) break
+      continue
+    }
+    if (c === '/' && text[cursor + 1] === '*') {
+      cursor = text.indexOf('*/', cursor + 2) + 2
+      if (cursor < 2) break
+      continue
+    }
+    const from = cursor
+    if (c === '"' || c === "'") {
+      cursor++
+      while (cursor < text.length && text[cursor] !== c) cursor += text[cursor] === '\\' ? 2 : 1
+      list.push({ kind: 'string', text: text.slice(from, ++cursor), from })
+    } else if (c === '`') {
+      let held = false
+      cursor++
+      while (cursor < text.length && text[cursor] !== '`') {
+        if (text[cursor] === '\\') cursor += 2
+        else if (text[cursor] === '$' && text[cursor + 1] === '{') {
+          held = true
+          cursor = tokensOf(text, cursor + 2).end
+        } else cursor++
+      }
+      list.push({ kind: 'template', held, from, text: text.slice(from, ++cursor) })
+    } else if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(text[cursor + 1]))) {
+      while (cursor < text.length && (/[0-9A-Za-z_.]/.test(text[cursor]) || (/[+-]/.test(text[cursor]) && /[eE]/.test(text[cursor - 1])))) cursor++
+      list.push({ kind: 'number', text: text.slice(from, cursor), from })
+    } else if (word.test(c)) {
+      while (cursor < text.length && /[A-Za-z0-9_$\u0080-\uffff]/.test(text[cursor])) cursor++
+      list.push({ kind: 'word', text: text.slice(from, cursor), from })
+    } else if (c === '/' && (() => {
+      const last = list.at(-1)
+      return !last || (last.kind === 'mark' && ![')', ']', '}'].includes(last.text)) || (last.kind === 'word' && leadingWords.has(last.text))
+    })()) {
+      let inClass = false
+      cursor++
+      while (cursor < text.length && (inClass || text[cursor] !== '/')) {
+        if (text[cursor] === '\\') cursor++
+        else if (text[cursor] === '[') inClass = true
+        else if (text[cursor] === ']') inClass = false
+        cursor++
+      }
+      cursor++
+      while (cursor < text.length && /[a-z]/.test(text[cursor])) cursor++
+      list.push({ kind: 'regex', text: text.slice(from, cursor), from })
+    } else {
+      const mark = marks.find((one) => text.startsWith(one, cursor)) ?? c
+      cursor += mark.length
+      if (mark === '{') depth++
+      if (mark === '}' && --depth < 0) return { list, end: cursor }
+      list.push({ kind: 'mark', text: mark, from })
+    }
+  }
+  return { list, end: cursor }
+}
+// The place of the bracket that closes the one at a token, or -1 where none does
+function closing(list, place) {
+  const pairs = { '(': ')', '[': ']', '{': '}' }
+  const open = list[place].text
+  let depth = 0
+  for (let index = place; index < list.length; index++) {
+    if (list[index].kind !== 'mark') continue
+    if (list[index].text === open) depth++
+    else if (list[index].text === pairs[open] && --depth === 0) return index
+  }
+  return -1
+}
+async function bodyRead(source, line, column) {
+  if (!served.has(source)) served.set(source, await fetch(source).then((answer) => (answer.ok ? answer.text() : null), () => null))
+  const text = served.get(source)
+  if (text === null) return { read: false, why: 'its file could not be fetched' }
+  const starts = [0]
+  for (let cut = text.indexOf('\n'); cut >= 0; cut = text.indexOf('\n', cut + 1)) starts.push(cut + 1)
+  if (line > starts.length) return { read: false, why: 'its line is past the file' }
+  const { list } = tokensOf(text, starts[line - 1] + column)
+  const lineOf = (token) => starts.findLastIndex((start) => start <= token.from) + 1
+  const makes = []
+  let place = 0
+  while (list[place]?.kind === 'word' && ['async', 'function', 'get', 'set', 'static'].includes(list[place].text) && list[place + 1]?.text !== '(') {
+    if (list[place].text === 'async') makes.push(`async, line ${lineOf(list[place])}`)
+    place++
+  }
+  if (list[place]?.text === '*') {
+    makes.push(`a generator, line ${lineOf(list[place])}`)
+    place++
+  }
+  let params = []
+  if (list[place]?.kind === 'word' && list[place + 1]?.text === '=>') place++
+  else {
+    if (list[place]?.kind === 'word' && list[place + 1]?.text === '(') place++
+    if (list[place]?.text !== '(') return { read: false, why: 'no parameters were found where the profile puts the function' }
+    const shut = closing(list, place)
+    if (shut < 0) return { read: false, why: 'its parameters do not close' }
+    params = list.slice(place + 1, shut)
+    place = shut + 1
+  }
+  if (list[place]?.text === '=>') place++
+  if (list[place]?.text !== '{') return { read: false, why: 'its body is one expression, or was not found' }
+  const end = closing(list, place)
+  if (end < 0) return { read: false, why: 'its body does not close' }
+  const scan = (tokens, inParams) => {
+    for (let index = 0; index < tokens.length; index++) {
+      const token = tokens[index]
+      const last = index > 0 ? tokens[index - 1] : { kind: 'mark', text: inParams ? '(' : '{' }
+      const next = tokens[index + 1]
+      const where = `line ${lineOf(token)}`
+      if (token.kind === 'word' && token.text === 'new' && last.kind === 'word' && last.text === 'throw') {
+        while (tokens[index + 1] && (tokens[index + 1].kind === 'word' || tokens[index + 1].text === '.')) index++
+        if (tokens[index + 1]?.text === '(') index = closing(tokens, index + 1)
+        if (index < 0) break
+        continue
+      }
+      if (token.kind === 'word' && last.text !== '.' && ['new', 'function', 'class', 'await', 'yield', 'arguments'].includes(token.text)) makes.push(`${token.text}, ${where}`)
+      else if (token.kind === 'word' && token.text === 'of' && last.text !== '.') makes.push(`a loop over an iterator, ${where}`)
+      else if (token.kind === 'word' && (last.text === '.' || last.text === '?.') && next?.text === '(' && allocatingCalls.has(token.text)) makes.push(`.${token.text}(), ${where}`)
+      else if (token.kind === 'word' && last.text !== '.' && next?.text === '(' && allocatingGlobals.has(token.text)) makes.push(`${token.text}(), ${where}`)
+      else if (token.kind === 'template' && token.held) makes.push(`a template with a value in it, ${where}`)
+      else if (token.kind === 'regex') makes.push(`a regular expression, ${where}`)
+      else if (token.kind === 'mark' && token.text === '=>') makes.push(`a function made inside it, ${where}`)
+      else if (token.kind === 'mark' && token.text === '...') makes.push(`a spread, ${where}`)
+      else if (token.kind === 'mark' && (token.text === '+' || token.text === '+=') && [last.kind, next?.kind].some((kind) => kind === 'string' || kind === 'template')) makes.push(`a string joined, ${where}`)
+      else if (token.kind === 'mark' && token.text === '[') {
+        const literal = inParams ? last.text === '=' : (last.kind === 'mark' && ![')', ']', '?.'].includes(last.text)) || (last.kind === 'word' && leadingWords.has(last.text))
+        if (literal) makes.push(`an array, ${where}`)
+      } else if (token.kind === 'mark' && token.text === '{') {
+        const object = inParams
+          ? last.text === '='
+          : (last.kind === 'mark' && !['{', '}', ';', ')'].includes(last.text)) || (last.kind === 'word' && leadingWords.has(last.text) && !['const', 'let', 'var', 'else', 'do'].includes(last.text))
+        if (object) makes.push(`an object, ${where}`)
+      }
+    }
+  }
+  scan(params, true)
+  scan(list.slice(place + 1, end), false)
+  return { read: true, makes, lines: [lineOf(list[place]), lineOf(list[end])] }
+}
+
+// The samples of a window under src/ that are not twelve bytes, each by its size and its function, with their
+// count
+const oddOf = (samples, layer) => {
+  const odd = new Map()
+  for (const sample of samples) {
+    if (!layer(sample.url) || sample.size === 12) continue
+    const key = `${sample.size} bytes in ${sample.name} ${sample.url.replace('/src/core/', '')}:${sample.line}`
+    const found = odd.get(key) ?? { ...sample, count: 0 }
+    found.count++
+    odd.set(key, found)
+  }
+  return odd
+}
+// Each sample of the first run's window read against the cases that let one pass: its function's body allocates
+// nothing, which makes it the engine's own; or it is absent from the same span of the second run, which makes it
+// once in the page's life. A sample neither passes fails where it lies in the rules, the scale or the game, which
+// import no package and so cannot be traced to three, or where fails says so; and is otherwise reported, for a
+// reader to trace it to three, as the one object a frame three's inlined render makes, which no script here can
+// do
+async function judged(first, second, fails = () => false) {
+  const read = []
+  for (const [key, sample] of first) {
+    const body = await bodyRead(sample.source, sample.line, sample.column)
+    const later = second.get(key)?.count ?? 0
+    const quiet = body.read && body.makes.length === 0
+    const reading = body.read ? (quiet ? `its body, lines ${body.lines.join(' to ')}, allocates nothing` : `its body makes ${body.makes.slice(0, 4).join('; ')}${body.makes.length > 4 ? ', and more' : ''}`) : `its body was not read: ${body.why}`
+    let verdict
+    if (quiet) verdict = 'passes, its body allocating nothing'
+    else if (later === 0) verdict = 'passes, absent from the same span of the second run'
+    else if (fails(sample)) verdict = `FAILS by how often it comes; the one case left that could pass it is that it is traced to three, which a reader would have to show`
+    else if (/\/src\/core\/(rules|scale|game)\//.test(sample.url)) verdict = 'FAILS, lying where nothing reaches three'
+    else verdict = `reported: a reader must check that this ${sample.size}-byte object of ${sample.name} is traced to three, as the one object a frame three's inlined render makes`
+    read.push({ key, count: sample.count, later, reading, verdict })
+  }
+  const others = [...second.entries()].filter(([key]) => !first.has(key)).map(([key, sample]) => `${sample.count} of ${key}`)
+  const pass = read.some((one) => one.verdict.startsWith('FAILS')) ? false : read.some((one) => one.verdict.startsWith('reported')) ? null : true
+  const text = `${read.map((one) => `${one.count} of ${one.key} (in the second run ${one.later}); ${one.reading}: ${one.verdict}`).join('; ') || 'none'}${others.length > 0 ? `; in the second run's span alone: ${others.join('; ')}` : ''}`
+  return { pass, text, read, others }
+}
+
 try {
   if (parts.has('throttle')) {
     // Before a throttled time is read: the throttle against a span of known work, back to back and once a
@@ -309,9 +564,13 @@ try {
     // The two ticks the level's test names, each plain and as the phone's stand-in has it. At the first, the
     // instances drawn are the bodies the rules hold; at the second, no band's near part passes its cap. Each
     // load names its own worst frame, by the tick it drew and what the rules queued there. The stand-in is then
-    // read: the read-out cannot show the throttle on spans this short, so a mean is taken as the larger of four
-    // times the plain one and the throttled one, and the worst frame as the throttled load measured it
+    // read: a mean is the larger of the throttled read-out and four times the plain read-out of a busy load, one
+    // that burns a few milliseconds at the start of every frame so that its thread never idles, since an idle
+    // page runs a short span a half to a third as fast as the same work back to back. The busy load names the
+    // phone's tier, as the throttled one does, and its frame is taken less what it burned. The worst frame is
+    // the throttled load's. The plain loads above, which idle, are read against no line
     const cap = qualityOf('full').bands.nearCap
+    const burn = 8
     const page = await chrome.page()
     for (const [backend, flag] of backends) {
       for (const [tick, what] of [[full, 'the mass first draws 1,500 units, the horde standing'], [nearest, 'the horde stands nearest the mass']]) {
@@ -332,15 +591,18 @@ try {
             matches && capped && one.log.length === 0,
           )
         }
-        const plain = values[`hold-${tick}-${backend}-1`]
+        const busy = (await visit(page, `${at(tick)}${flag}&tier=phone&load=${burn}`)).read
+        values[`hold-${tick}-${backend}-busy`] = busy
         const slow = values[`hold-${tick}-${backend}-4`]
-        const step = Math.max(4 * plain.stepMs[0], slow.stepMs[0])
-        const frame = Math.max(4 * plain.frameMs[0], slow.frameMs[0])
+        const busyFrame = busy.frameMs[0] - burn
+        const step = Math.max(4 * busy.stepMs[0], slow.stepMs[0])
+        const frame = Math.max(4 * busyFrame, slow.frameMs[0])
+        const readBack = busy.backend === backend && busy.tier === 'phone' && slow.backend === backend && slow.tier === 'phone' && busy.tick === expected.tick
         row(
           `the phone's stand-in at tick ${tick}`,
           backend,
-          `the step's mean ${round(step)} ms (plain ${plain.stepMs[0]}, throttled ${slow.stepMs[0]})${tick === full ? ' against a line of 8' : ''}; the frame's mean ${round(frame)} ms (plain ${plain.frameMs[0]}, throttled ${slow.frameMs[0]}) against 16.7; the worst frame ${slow.frameMs[1]} ms throttled (plain ${plain.frameMs[1]}) against 33`,
-          (tick !== full || step <= 8) && frame < 16.7 && slow.frameMs[1] < 33,
+          `the step's mean ${round(step)} ms (four times the busy load's ${busy.stepMs[0]}, throttled ${slow.stepMs[0]})${tick === full ? ' against a line of 8' : ''}; the frame's mean ${round(frame)} ms (four times the busy load's ${round(busyFrame)}, its read-out ${busy.frameMs[0]} less the ${burn} ms it burned; throttled ${slow.frameMs[0]}) against 16.7; the worst frame ${slow.frameMs[1]} ms throttled (the busy load's ${round(busy.frameMs[1] - burn)} less the burn) against 33; read back: backend ${busy.backend} and ${slow.backend}, tier ${busy.tier} and ${slow.tier}, the busy load held at tick ${busy.tick}`,
+          readBack && (tick !== full || step <= 8) && frame < 16.7 && slow.frameMs[1] < 33,
         )
       }
     }
@@ -453,7 +715,8 @@ try {
     // The picture with the bands against the picture without them, row by row, read as two backends' pictures
     // are: each row by its mean and by its share counted edge-aware, against its own floor, which is the same
     // moment loaded twice with the bands. A row differs where its mean passes the floor's by more than 4 or its
-    // edge-aware share the floor's share by more than a hundredth, and is the same where neither passes it by
+    // edge-aware share the floor's share by more than a fiftieth, 25.6 pixels of a row 1,280 across, since a
+    // hundredth of one row is a few far bodies' outlines; and it is the same where neither passes it by
     // more than 1 and a thousandth. A row between the two is unsettled, and the moment is then taken again from
     // fresh loads. The plain share is given beside them. With saved among the parts, the pictures of the last
     // run are read again and no page is loaded
@@ -474,7 +737,7 @@ try {
       for (let y = 0; y < found.means.length; y++) {
         const overMean = found.means[y] - floor.means[y]
         const overShare = found.edges[y] - floor.shares[y]
-        if (overMean > 4 || overShare > 0.01) differ.push(y)
+        if (overMean > 4 || overShare > 0.02) differ.push(y)
         else if (overMean > 1 || overShare > 0.001) unsettled.push(y)
       }
       // The rows' own numbers come to what the driver's compare gives for the whole picture, or the two count
@@ -523,10 +786,12 @@ try {
     // What a pilot run makes on the heap under src/, by layer and by function: thirty seconds from its first
     // second, with the horde standing; twenty from its thirty-eighth, with the mass at fifteen hundred units and
     // the horde woken and on the move; and two seconds of each with every allocation kept, so that a sample's
-    // size is the size of what was made: a number the engine boxed is twelve bytes. A size that comes back in one
-    // function at a tenth of the ticks or more is something the code makes, and fails. One that comes once or
-    // twice in the span is listed, to be read against its function's body: the engine makes things of its own in
-    // whatever function it happens to be compiling
+    // size is the size of what was made: a number the engine boxed is twelve bytes. The windows of every
+    // allocation open and shut on the run's own ticks, and the same span is then taken again in a second run on
+    // the same page load. Any other size passes only where its function's body allocates nothing, or where it is
+    // absent from the second run's span. One that neither passes fails where it comes back in one function at a
+    // tenth of the ticks or more, which is something the code makes, or where it lies in the rules, the scale or
+    // the game; otherwise it is reported, for a reader to trace to three
     const layer = (url) => (/\/src\/core\/rules\//.test(url) ? 'rules' : /\/src\/core\/render\//.test(url) ? 'render' : /\/src\/core\/(shell|input)\//.test(url) ? 'shell' : /\/src\//.test(url) ? 'other src' : null)
     const page = await chrome.page()
     for (const [backend, flag] of backends) {
@@ -537,11 +802,32 @@ try {
         [40, 2, 1],
       ]) {
         await page.goto(`${base}?level=greenwood&pilot&seed=1${flag}`, 'document.querySelector(".count") && !document.querySelector(".count").hidden')
+        if (interval === 1) {
+          await page.until(watcher)
+          const [opens, shuts] = [from * 60, (from + seconds) * 60]
+          const first = await everyAllocation(page, 1, opens, shuts)
+          await page.evaluate(secondRun)
+          const second = await everyAllocation(page, 2, opens, shuts)
+          const ticks = first.shut - first.opened
+          const sums = {}
+          for (const sample of first.samples) if (layer(sample.url)) sums[layer(sample.url)] = (sums[layer(sample.url)] ?? 0) + sample.size
+          const perTick = Object.fromEntries(Object.entries(sums).map(([where, bytes]) => [where, round(bytes / ticks, 1)]))
+          const spans = [first, second].map((one) => [one.opened, one.shut])
+          const onTicks = spans.every(([opened, shut]) => opened >= opens && opened - opens <= 2 && shut >= shuts && shut - shuts <= 2)
+          const reading = await judged(oddOf(first.samples, layer), oddOf(second.samples, layer), (sample) => sample.count >= ticks / 10)
+          values[`heap-${backend}-${from}-${seconds}-${interval}`] = { perTick, spans, read: reading.read, secondOnly: reading.others }
+          row(
+            `heap: every allocation from tick ${opens} to ${shuts} of a pilot run, and the same span of a second run on the same page load`,
+            backend,
+            `the windows held ticks ${spans.map(([opened, shut]) => `${opened} to ${shut}`).join(' and ')}; bytes a tick under src/ ${JSON.stringify(perTick)}; samples under src/ other than twelve bytes: ${reading.text}`,
+            onTicks ? reading.pass : false,
+          )
+          continue
+        }
         await sleep(from * 1000)
         const samples = await page.heap(seconds, interval)
         const ticks = seconds * 60
         const sums = {}
-        const odd = new Map()
         const named = new Map()
         for (const sample of samples) {
           const where = layer(sample.url)
@@ -549,14 +835,11 @@ try {
           sums[where] = (sums[where] ?? 0) + sample.size
           const key = `${sample.name} ${sample.url.replace('/src/core/', '')}:${sample.line}`
           named.set(key, (named.get(key) ?? 0) + sample.size)
-          if (interval === 1 && sample.size !== 12) odd.set(`${sample.size} bytes in ${key}`, (odd.get(`${sample.size} bytes in ${key}`) ?? 0) + 1)
         }
         const perTick = Object.fromEntries(Object.entries(sums).map(([where, bytes]) => [where, round(bytes / ticks, 1)]))
         const functions = [...named.entries()].sort((a, b) => b[1] - a[1]).map(([key, bytes]) => [key, round(bytes / ticks, 1)])
-        values[`heap-${backend}-${from}-${seconds}-${interval}`] = { perTick, functions, odd: [...odd.entries()] }
-        const steady = [...odd.values()].some((count) => count >= ticks / 10)
-        if (interval === 1) row(`heap: every allocation for ${seconds} s of a pilot run, from its second ${from}`, backend, `bytes a tick under src/ ${JSON.stringify(perTick)}; samples under src/ other than twelve bytes: ${[...odd.entries()].map(([key, count]) => `${count} of ${key}`).join('; ') || 'none'}`, odd.size === 0 ? true : steady ? false : null)
-        else row(`heap: ${seconds} s of a pilot run, from its second ${from}, a sample each ${interval} bytes`, backend, `bytes a tick under src/ ${JSON.stringify(perTick)}; functions: ${functions.slice(0, 12).map(([key, bytes]) => `${key} ${bytes}`).join('; ') || 'none'}`, null)
+        values[`heap-${backend}-${from}-${seconds}-${interval}`] = { perTick, functions }
+        row(`heap: ${seconds} s of a pilot run, from its second ${from}, a sample each ${interval} bytes`, backend, `bytes a tick under src/ ${JSON.stringify(perTick)}; functions: ${functions.slice(0, 12).map(([key, bytes]) => `${key} ${bytes}`).join('; ') || 'none'}`, null)
       }
     }
     await page.close()
