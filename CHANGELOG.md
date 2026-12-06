@@ -2,6 +2,10 @@
 
 Version Release Notes
 
+## 0.2.1 - 2026-12-06
+
+- App improvement
+
 ## 0.2.0 - 2026-12-05
 
 - Fire: the crowd shoots by itself, up the valley, harder as it grows
