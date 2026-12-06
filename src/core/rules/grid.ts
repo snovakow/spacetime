@@ -100,8 +100,8 @@ export function createGrid(length: number, width: number, room: number, side: nu
 // crowd does
 const grids = new WeakMap<Crowd, Grid>()
 
-// The grid kept for a crowd on a strip, made the first time it is asked for. A run asks for its grids as it is
-// made, so that no step makes one
+// The grid kept for a crowd on a strip, made the first time it is asked for. A run asks for the units' grid as
+// it is made, and the bodies' phase for theirs as the run begins it, so that no step makes one
 export function gridOf(crowd: Crowd, strip: Strip): Grid {
   let grid = grids.get(crowd)
   if (!grid) {

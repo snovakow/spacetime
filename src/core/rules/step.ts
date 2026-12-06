@@ -42,6 +42,9 @@ export interface StepContext extends Naming {
 // One of the fixed parts a step is made of. N is its own numbers, which the tuning gathers
 export interface Phase<N extends object = {}> {
   readonly tuning: N
+  // Makes what the phase keeps of a world from one tick to the next, which the world has no place for. A run
+  // asks it once as it is made, before its first tick, so that no step makes any of it
+  begin?(world: World, context: StepContext): void
   run(world: World, context: StepContext): void
   // What the pilot should seek or avoid of what this phase handles, asked of the kinds it calls
   scout?(world: World, outlook: Outlook, context: StepContext): void

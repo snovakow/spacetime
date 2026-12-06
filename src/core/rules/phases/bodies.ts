@@ -49,40 +49,23 @@ interface Kept {
 
 const kept = new WeakMap<World, Kept>()
 
-// Makes what a world keeps, from the level's groups and cast
-function keep(world: World, context: StepContext): Kept {
-  const play = context.level.play
-  const groups = play.bodies ?? []
-  const table = context.kinds.behaviours
-  const held: Kept = {
-    free: Uint8Array.from(groups, (group) => (group.held ? 0 : 1)),
-    cast: Object.values(play.cast ?? {}).map((spec) => {
-      const kind = Object.hasOwn(table, spec.kind) ? table[spec.kind] : undefined
-      return { spec, kind: kind?.built ? kind : null, numbers: numbersFor(context.tuning, 'behaviours', spec.kind) }
-    }),
-    sums: new Float64Array(groups.length * 4),
-    owed: new Float64Array(1),
-  }
-  kept.set(world, held)
+// What a world keeps, which a run has the phase make as the run is made. A world that no run made has none, and
+// is not stepped
+function keptFor(world: World): Kept {
+  const held = kept.get(world)
+  if (!held) throw new Error('The bodies were asked after in a world whose run never began them.')
   return held
 }
 
-// What a world keeps, made the first time it is asked for: on the first tick, and never after it. The making is
-// a function of its own, since a function that holds a closure over what it was handed makes a scope on the heap
-// each time it is called, whether or not the closure is ever made, and this one is called every tick
-function keptFor(world: World, context: StepContext): Kept {
-  return kept.get(world) ?? keep(world, context)
-}
-
 // Frees one of the level's groups of bodies that was held, which then takes up its cast's own behaviour
-export function wake(world: World, context: StepContext, group: number): void {
-  const free = keptFor(world, context).free
+export function wake(world: World, _context: StepContext, group: number): void {
+  const free = keptFor(world).free
   if (group >= 0 && group < free.length) free[group] = 1
 }
 
 // Whether one of the level's groups of bodies still stands held
-export function isHeld(world: World, context: StepContext, group: number): boolean {
-  const free = keptFor(world, context).free
+export function isHeld(world: World, _context: StepContext, group: number): boolean {
+  const free = keptFor(world).free
   return group >= 0 && group < free.length && free[group] === 0
 }
 
@@ -121,9 +104,9 @@ const charged = { amount: 0, s: 0, x: 0 }
 
 // Charges the mass some of its count, at a place. The count is whole, so what is owed short of one is kept and
 // charged with the next
-export function charge(world: World, context: StepContext, amount: number, s: number, x: number): void {
+export function charge(world: World, _context: StepContext, amount: number, s: number, x: number): void {
   if (!(amount > 0) || world.count <= 0) return
-  const owed = keptFor(world, context).owed
+  const owed = keptFor(world).owed
   owed[0] += amount
   const whole = Math.min(world.count, Math.floor(owed[0] + slack))
   if (whole <= 0) return
@@ -152,6 +135,22 @@ const near = new Int32Array(48)
 // few cells of the grid, however many bodies there are
 export const bodies: Phase<BodiesNumbers> = {
   tuning: { spacing: 0.42, push: 0.5, margin: 0.2, leak: 1, line: 3 },
+  // What the phase keeps of a world, made from the level's groups and cast, and the grid it lays the bodies in
+  begin(world, context) {
+    const play = context.level.play
+    const groups = play.bodies ?? []
+    const table = context.kinds.behaviours
+    kept.set(world, {
+      free: Uint8Array.from(groups, (group) => (group.held ? 0 : 1)),
+      cast: Object.values(play.cast ?? {}).map((spec) => {
+        const kind = Object.hasOwn(table, spec.kind) ? table[spec.kind] : undefined
+        return { spec, kind: kind?.built ? kind : null, numbers: numbersFor(context.tuning, 'behaviours', spec.kind) }
+      }),
+      sums: new Float64Array(groups.length * 4),
+      owed: new Float64Array(1),
+    })
+    gridOf(world.bodies, play.strip)
+  },
   run(world, context) {
     const crowd = world.bodies
     const groups = world.groups
@@ -162,8 +161,7 @@ export const bodies: Phase<BodiesNumbers> = {
     }
     const play = context.level.play
     const numbers = context.tuning.phases.bodies
-    const held = keptFor(world, context)
-    const { free, cast, sums } = held
+    const { free, cast, sums } = keptFor(world)
 
     // Where a body is gone: behind the rearmost unit of a stand, or off the strip's near end
     let gone = -numbers.line

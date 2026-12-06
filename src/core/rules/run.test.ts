@@ -4,11 +4,14 @@ import { tickLength } from './clock.ts'
 import { fixtureLevel, levelWith } from './fixture.ts'
 import type { JourneyRule } from './journeyRules/journeyRule.ts'
 import { stub } from './kind.ts'
+import type { Play, Specs } from './level.ts'
 import type { Kinds } from './registry.ts'
 import { kinds } from './registry.ts'
 import type { Result, Run, RunOptions } from './run.ts'
 import { createRun, playThrough } from './run.ts'
+import { phaseTable } from './step.ts'
 import { tuning } from './tuning.ts'
+import type { Verb } from './verbs/verb.ts'
 import type { World } from './world.ts'
 
 const open = levelWith({ gates: [], pickups: [] })
@@ -233,4 +236,112 @@ await test('a level played through is played by the pilot unless the options say
   const results: Result[] = [playThrough(fixtureLevel, { seed: 1 }), playThrough(fixtureLevel, { seed: 1, pilot: true }), playThrough(fixtureLevel, { seed: 1, pilot: false })]
   assert.deepEqual(results[0], results[1])
   assert.deepEqual(results.map((result) => result.count), [210, 210, 9])
+})
+
+await test("a run has each phase and its level's verb make what they keep once, as it is made, and never in a step", () => {
+  const said: string[] = []
+  // A verb made here, which says when it is asked to make what it keeps, and when to act in the first two ticks
+  const noting: Verb<{ readonly reach: number }, { most: number }> = {
+    built: true,
+    tuning: { most: 7 },
+    begin: (world, spec, numbers, context) => void said.push(`begin at tick ${world.tick} with ${world.units.count} units, reach ${spec.reach}, at most ${numbers.most}, for ${context.level.id}`),
+    act: (world) => void (world.tick < 2 ? said.push(`act at tick ${world.tick}`) : 0),
+  }
+  // And one that keeps nothing, which is asked for nothing
+  const tables: Kinds = { ...kinds, verbs: { noting, plain: { built: true, tuning: {}, act: (world) => void (world.tick === 0 ? said.push('plain acts') : 0) } } }
+  const naming = (kind: string, more: object = {}): Partial<Play<Specs>> => ({ gates: [], pickups: [], verb: { kind, ...more } })
+
+  // The bodies' phase keeps a world's groups and cast: its own maker is counted here, and put back
+  const phase = phaseTable.bodies
+  const own: unknown = Reflect.get(phase, 'begin')
+  let begun = 0
+  phase.begin = (world, context) => {
+    begun += 1
+    assert.equal(world.tick, 0)
+    if (typeof own === 'function') Reflect.apply(own, phase, [world, context])
+  }
+  try {
+    // The verb is asked once, with the world laid, the mass drawn up, and the level's own data and numbers
+    const run = createRun(levelWith(naming('noting', { reach: 3 })), { seed: 1, kinds: tables, mass: 5 })
+    assert.deepEqual(said, ['begin at tick 0 with 5 units, reach 3, at most 7, for fixture'])
+    assert.equal(begun, 1)
+    drive(run, 90)
+    assert.deepEqual(said, ['begin at tick 0 with 5 units, reach 3, at most 7, for fixture', 'act at tick 0', 'act at tick 1'])
+    assert.equal(begun, 1, 'no step asks a phase again')
+
+    // Each run asks for its own world
+    said.length = 0
+    createRun(levelWith(naming('noting', { reach: 1 })), { seed: 2, kinds: tables })
+    assert.deepEqual(said, ['begin at tick 0 with 1 units, reach 1, at most 7, for fixture'])
+    assert.equal(begun, 2)
+
+    // A verb with nothing to make is left as it is, and so is a level with no verb
+    said.length = 0
+    drive(createRun(levelWith(naming('plain')), { seed: 1, kinds: tables }), 2)
+    drive(createRun(open, { seed: 1, kinds: tables }), 2)
+    assert.deepEqual(said, ['plain acts'])
+    assert.equal(begun, 4)
+  } finally {
+    Reflect.set(phase, 'begin', own)
+  }
+})
+
+// Every typed array made and every entry put in a WeakMap while some work runs, counted. What a phase or a kind
+// keeps of a world is one or the other, so a tick that makes neither has made none of it
+const arrays = ['Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array'] as const
+
+function made(work: () => void): { arrays: number; kept: number } {
+  const count = { arrays: 0, kept: 0 }
+  const own = arrays.map((name) => globalThis[name])
+  const set: unknown = Reflect.get(WeakMap.prototype, 'set')
+  arrays.forEach((name, place) => {
+    const counted = new Proxy(own[place], {
+      construct(target, given: unknown[]) {
+        count.arrays += 1
+        return Reflect.construct(target, given)
+      },
+    })
+    Reflect.set(globalThis, name, counted)
+  })
+  function counting(this: WeakMap<WeakKey, unknown>, key: WeakKey, value: unknown): WeakMap<WeakKey, unknown> {
+    count.kept += 1
+    if (typeof set === 'function') Reflect.apply(set, this, [key, value])
+    return this
+  }
+  Reflect.set(WeakMap.prototype, 'set', counting)
+  try {
+    work()
+  } finally {
+    arrays.forEach((name, place) => Reflect.set(globalThis, name, own[place]))
+    Reflect.set(WeakMap.prototype, 'set', set)
+  }
+  return count
+}
+
+await test('the first tick of a run makes nothing that a phase or a verb keeps of its world', () => {
+  // Bodies that stand in the mass's way, and a mass that fires from its first tick, so that the tick asks after
+  // all that the bodies' phase, the fire verb and the two grids keep
+  const level = levelWith({
+    gates: [],
+    pickups: [],
+    verb: { kind: 'fire' },
+    cast: { guard: { kind: 'hold', strength: 2 } },
+    bodies: [{ cast: 'guard', s: 6, x: 0, width: 4, count: 30 }],
+  })
+  for (const pilot of [false, true]) {
+    // The making is seen where it now happens, as the run is made: the bodies' and the verb's own, and a grid
+    // for the units and one for the bodies
+    const runs: Run[] = []
+    const making = made(() => void runs.push(createRun(level, { seed: 1, mass: 600, pilot })))
+    const run = runs[0]
+    assert.ok(making.arrays > 0)
+    assert.ok(making.kept >= 4, `${making.kept} kept as the run is made`)
+
+    assert.deepEqual(made(() => drive(run, 1)), { arrays: 0, kept: 0 })
+    assert.ok(run.world.shots.count > 0, 'the mass fired in its first tick')
+    assert.equal(run.world.bodies.count, 30)
+    // Nor do the ticks in which its shots fly, the bodies are hit and the mass meets them
+    assert.deepEqual(made(() => drive(run, 60)), { arrays: 0, kept: 0 })
+    assert.ok(run.world.bodies.count < 30, 'bodies were hit')
+  }
 })

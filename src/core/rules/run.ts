@@ -15,7 +15,7 @@ import { createRandom } from './random.ts'
 import { kinds as registered } from './registry.ts'
 import type { JourneyRuleId, Kinds } from './registry.ts'
 import type { StepContext } from './step.ts'
-import { step } from './step.ts'
+import { phases, step } from './step.ts'
 import type { Tuning } from './tuning.ts'
 import { gatherTuning, mergeTuning } from './tuning.ts'
 import type { World } from './world.ts'
@@ -159,7 +159,7 @@ export function createRun(level: BuiltLevel<Specs>, options: RunOptions): Run {
   const seek = options.pilot === 'worst' ? 'worst' : options.pilot ? 'best' : null
 
   lay(world, level, options.bodyCap ?? Infinity)
-  // The grids are made here, so that no step makes one
+  // The units' grid is made here, so that no step makes it. The bodies' is made by their own phase, below
   gridOf(world.units, play.strip)
 
   // Each of the journey's rules that is built shapes the start from what it brings: what was carried to this
@@ -175,6 +175,13 @@ export function createRun(level: BuiltLevel<Specs>, options: RunOptions): Run {
   if (options.mass !== undefined) world.count = Math.max(1, Math.floor(options.mass))
   if (options.sight !== undefined) world.sight = options.sight
   muster(world, context, world.centre.s, world.centre.x, 0)
+
+  // Each phase, and the level's verb where it is built, makes what it keeps of this world from one tick to the
+  // next: here, once, with the world laid and the mass drawn up, so that the first tick makes none of it
+  for (const phase of phases) phase.begin?.(world, context)
+  const verbs: Kinds['verbs'] = kinds.verbs
+  const verb = play.verb && Object.hasOwn(verbs, play.verb.kind) ? verbs[play.verb.kind] : undefined
+  if (play.verb && verb?.built) verb.begin?.(world, play.verb, numbersFor(tuning, 'verbs', play.verb.kind), context)
 
   return {
     level,

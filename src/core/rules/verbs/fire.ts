@@ -51,6 +51,7 @@ export const fire: Verb<FireSpec, FireNumbers> = {
   built: true,
   tuning: { rate: 0.5, speed: 36, range: 30, pool: 180, volley: 3, front: 48, reach: 0.35 },
   validate: (spec) => (spec.arc === undefined || spec.arc.range > 0 ? [] : [`The arc's range, ${spec.arc.range}, is not above 0.`]),
+  begin: (world) => void kept.set(world, new Float64Array(2)),
   act(world, spec, numbers, context) {
     const shots = world.shots
     const units = world.units
@@ -96,11 +97,8 @@ export const fire: Verb<FireSpec, FireNumbers> = {
     }
 
     if (world.count <= 0 || units.count === 0) return
-    let held = kept.get(world)
-    if (!held) {
-      held = new Float64Array(2)
-      kept.set(world, held)
-    }
+    const held = kept.get(world)
+    if (!held) throw new Error('The mass was asked to fire in a world whose run never began the verb.')
 
     // The shots leave from the units that stand nearest the strip's far end: the first rows of a mass heading
     // there, and the last of one that has turned

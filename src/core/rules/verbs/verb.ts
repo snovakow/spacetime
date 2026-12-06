@@ -9,6 +9,9 @@ import type { World } from '../world.ts'
 export interface Verb<S = {}, N extends object = {}> extends Built<S, N> {
   // Every fault in its data, in words
   validate?(spec: S, level: Level<Specs>, kinds: Kinds): readonly string[]
+  // Makes what the verb keeps of a world from one tick to the next. A run asks it of its level's verb once as it
+  // is made, before its first tick, so that no step makes any of it
+  begin?(world: World, spec: S, numbers: N, context: StepContext): void
   // What the mass does by itself, each tick
   act?(world: World, spec: S, numbers: N, context: StepContext): void
   // A unit meets a body
