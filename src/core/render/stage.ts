@@ -1,4 +1,4 @@
-import type { Camera, Scene, WebGPURenderer } from 'three/webgpu'
+import type { Camera, Object3D, Scene, WebGPURenderer } from 'three/webgpu'
 import type { SequencePlay } from '../game/sequence.ts'
 import { tickLength } from '../rules/clock.ts'
 import { cueKinds } from '../rules/cues.ts'
@@ -42,7 +42,8 @@ import type { LaidTiles } from './tiles.ts'
 
 // What the stage tells whoever made it
 export interface StageEvents {
-  // What it was handed is built and has been drawn once, by the look's id, or 'plain'
+  // What it was handed is built and has been drawn once, by the look's id, or 'plain'. A run that has not begun
+  // is built whole before this is said, so whoever moves the run waits for it
   ready(look: string): void
   // Something of the look could not be built, by its name, and its plain form stands in
   failed(part: string, error: unknown): void
@@ -129,7 +130,8 @@ export interface Stage {
   // null draws plain. The variant is one of the look's own by its id, and its first where none is named
   setLook(look: Look | null, variant?: string | null): void
   setOptions(options: StageOptions): void
-  // Takes up what was handed since the last frame, then draws one frame at the clock of what it draws
+  // Takes up what was handed since the last frame, then draws one frame at the clock of what it draws. A run
+  // taken up before its first tick is built first, over a few frames in which nothing is drawn
   render(): void
   // Writes over every part of out
   counts(out: DrawCounts): void
@@ -156,6 +158,14 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
   let handed = true
   // Whether a frame has been drawn since the drawers last took something up
   let fresh = false
+  // Whether what was taken up is being built ahead of a run's first tick. Nothing is drawn while it is, and
+  // what is handed meanwhile waits to be taken up
+  let building = false
+  // The builds begun, so that one that ends once the stage has begun another, or is gone, changes nothing
+  let builds = 0
+  // What a build found hidden, and what it found would be left out where it stands out of the picture
+  const hidden: Object3D[] = []
+  const culled: Object3D[] = []
 
   // The view of what is in play, one object for the stage's life, and the same view as uniforms
   const centre = { s: 0, x: 0, lastS: 0, lastX: 0 }
@@ -288,6 +298,44 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
     for (let place = 0; place < list.length; place++) list[place].take(taken)
   }
 
+  // Makes one thing of the scene something a build reaches, and notes how it was. A light is left as it is,
+  // since one more of them would change what every lit material is built for
+  const reveal = (object: Object3D): void => {
+    if ('isLight' in object) return
+    if (!object.visible) {
+      object.visible = true
+      hidden.push(object)
+    }
+    if (object.frustumCulled) {
+      object.frustumCulled = false
+      culled.push(object)
+    }
+  }
+
+  // Builds everything the scene holds before a run's first tick. The renderer builds a material at the first
+  // draw of what wears it, and in play that is a frame that stalls: the first shot's, the first gate's. So each
+  // thing in the scene is handed to the renderer's own build here, what a drawer keeps hidden until it is wanted
+  // and what stands out of the picture among them, with nothing drawn. The renderer notes what it will build as
+  // the call is made and builds it over the frames that follow, so each thing is put back as it was at once
+  function build(): void {
+    const mine = ++builds
+    building = true
+    scene.traverse(reveal)
+    const built = renderer.compileAsync(scene, camera)
+    for (const object of hidden) object.visible = false
+    for (const object of culled) object.frustumCulled = true
+    hidden.length = 0
+    culled.length = 0
+    const done = (): void => {
+      if (mine === builds) building = false
+    }
+    // What could not be built ahead is built as it is first drawn, as it would have been
+    built.then(done, (error: unknown) => {
+      done()
+      console.warn('What the run draws could not be built before its first tick, and is built as it is first drawn:', error)
+    })
+  }
+
   // Fills the view from the clock in play: what follows the clock at every frame, and the rest when a step was
   // taken
   function fill(stepped: boolean): void {
@@ -356,6 +404,7 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
       handed = true
     },
     render() {
+      if (building) return
       const took = handed
       if (took) take()
       const clock = taken.run ?? taken.sequence
@@ -369,6 +418,12 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
       frame.stepped = stepped
       if (stepped) tiles?.step(view.tick)
       for (let place = 0; place < list.length; place++) list[place].draw(frame)
+      // A run that has not begun is built before it is drawn. The drawers have written what they draw by now,
+      // and this frame leaves the picture as it was: the frame after the build draws the run, and says it is ready
+      if (took && taken.run && taken.run.tick === 0) {
+        build()
+        return
+      }
       if (presenter?.present) presenter.present()
       else renderer.render(scene, camera)
       draws = renderer.info.render.drawCalls
@@ -401,6 +456,8 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
       out.plain.sort()
     },
     dispose() {
+      builds += 1
+      building = false
       for (let place = list.length - 1; place >= 0; place--) list[place].dispose()
       tiles?.dispose()
       tiles = null

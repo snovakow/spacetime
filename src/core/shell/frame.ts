@@ -147,8 +147,11 @@ export function createFrame(parts: FrameParts): OneFrame {
       const sequence = run ? null : state.sequence
       if (run !== current) begin(run)
       const moving = state.screen !== 'paused'
+      // A run waits for the stage to say it is built and drawn: until then it is given no time, so that its
+      // first tick is drawn by a stage that has nothing left to build
+      const waiting = run !== null && state.ready === null
       if (run) {
-        const given = moving ? allowed(seconds, run.tick, run.alpha) : 0
+        const given = moving && !waiting ? allowed(seconds, run.tick, run.alpha) : 0
         if (given > 0) {
           kept[at.stepped] = performance.now()
           const ticks = run.advance(given, steer.intent)
@@ -185,17 +188,19 @@ export function createFrame(parts: FrameParts): OneFrame {
         queueMicrotask(handOver)
       }
 
-      // 4. The stage's render
+      // 4. The stage's render. A frame in which a run waits to be built is neither timed nor counted
       stage.render()
-      if (kept[at.frames] >= warmUp) {
-        const took = performance.now() - kept[at.begun]
-        kept[at.frameSum] += took
-        kept[at.frameCount] += 1
-        if (took > kept[at.frameWorst]) kept[at.frameWorst] = took
+      if (!waiting) {
+        if (kept[at.frames] >= warmUp) {
+          const took = performance.now() - kept[at.begun]
+          kept[at.frameSum] += took
+          kept[at.frameCount] += 1
+          if (took > kept[at.frameWorst]) kept[at.frameWorst] = took
+        }
+        kept[at.frames] += 1
       }
-      kept[at.frames] += 1
 
-      if (run) {
+      if (run && !waiting) {
         if (first && result) {
           readout.set('result', JSON.stringify({ finished: result.finished, count: result.count, stars: result.stars, ticks: result.ticks }))
           write(run, stage)
