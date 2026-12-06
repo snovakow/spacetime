@@ -137,7 +137,7 @@ export interface Stage {
 }
 
 // Every drawer of the stage, a maker under each name. This is the only file that imports one
-const table: DrawerTable = { rig, scene: sceneDrawer, shadows, crowd, gates, walls, blockers, hazards, setPieces, boss, labels, sparks, popups, tableau, pipeline }
+const table: DrawerTable = { rig, scene: sceneDrawer, shadows, crowd, gates, walls, blockers, hazards, setPieces, boss, sparks, popups, tableau, labels, pipeline }
 
 // The strip a look is drawn on where no level is in play
 const noStrip: Strip = Object.freeze({ length: 1, width: 8, walls: [] })
@@ -219,10 +219,10 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
     hazards: table.hazards(context),
     setPieces: table.setPieces(context),
     boss: table.boss(context),
-    labels: table.labels(context),
     sparks: table.sparks(context),
     popups: table.popups(context),
     tableau: table.tableau(context),
+    labels: table.labels(context),
     pipeline: table.pipeline(context),
   }
   const list: readonly Drawer[] = drawerNames.map((name) => drawers[name])

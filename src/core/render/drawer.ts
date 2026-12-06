@@ -64,7 +64,9 @@ export interface LabelDrawer extends Drawer, Labels {}
 
 // Every drawer by its name, in the order the stage asks them. The rig comes first, since the scene, the shadows
 // and the crowd's bands read where it stands; then what lies under the crowd, the crowd, the props, and what is
-// laid over them; and the pipeline last, since it presents the picture
+// laid over them; then the labels, after every drawer that writes one, since they send in their own draw what
+// was written before it, and a label written after it would reach the picture a frame late; and the pipeline
+// last, since it presents the picture
 export interface Drawers {
   readonly rig: RigDrawer
   readonly scene: SceneDrawer
@@ -76,17 +78,17 @@ export interface Drawers {
   readonly hazards: Drawer
   readonly setPieces: Drawer
   readonly boss: Drawer
-  readonly labels: LabelDrawer
   readonly sparks: Drawer
   readonly popups: Drawer
   readonly tableau: Drawer
+  readonly labels: LabelDrawer
   readonly pipeline: Drawer
 }
 
 export type DrawerName = keyof Drawers
 
 // The list's order, written out
-export const drawerNames = ['rig', 'scene', 'shadows', 'crowd', 'gates', 'walls', 'blockers', 'hazards', 'setPieces', 'boss', 'labels', 'sparks', 'popups', 'tableau', 'pipeline'] as const satisfies readonly DrawerName[]
+export const drawerNames = ['rig', 'scene', 'shadows', 'crowd', 'gates', 'walls', 'blockers', 'hazards', 'setPieces', 'boss', 'sparks', 'popups', 'tableau', 'labels', 'pipeline'] as const satisfies readonly DrawerName[]
 
 // What the stage hands every drawer as it makes it
 export interface StageContext {
