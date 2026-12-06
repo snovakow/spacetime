@@ -81,6 +81,14 @@ function visit(query, { name, until = isHeld, during, timeout = 150000 } = {}) {
   }
 }
 
+// A level the address names without the pilot opens on its card, and its run starts at the card's own start
+// control: pressed here as a player presses it, once the card is on the page
+async function pressStart(page) {
+  await page.until('document.querySelector("#stage")?.dataset.screen === "card" && document.querySelector(".card .start")', 30000)
+  const [x, y] = await page.evaluate('(() => { const box = document.querySelector(".card .start").getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2] })()')
+  await page.press(x, y)
+}
+
 // Two pictures, read against a floor: the same, different, or neither
 function judge(found, floor) {
   const share = floor.edge === undefined ? found.share : found.edge
@@ -427,10 +435,10 @@ try {
     const [right, left, mid] = [899, 0, 300]
     const ready = (page) => page.until('document.querySelector(".count") && !document.querySelector(".count").hidden', 30000)
     const tasks = [
-      { name: 'drag a width to the left', at: 1.5, ends: 'left', during: async (page) => (await ready(page), await page.drag(right, mid, left, mid, 250)) },
-      { name: 'drag a width left, then a width right', at: 3.5, ends: 'right', during: async (page) => (await ready(page), await page.drag(right, mid, left, mid, 250), await sleep(1200), await page.drag(left, mid, right, mid, 250)) },
-      { name: 'hold the left key', at: 1.5, ends: 'left', during: async (page) => (await ready(page), await page.hold('ArrowLeft', 600)) },
-      { name: 'hold the left key, then the right', at: 3.5, ends: 'right', during: async (page) => (await ready(page), await page.hold('ArrowLeft', 600), await sleep(600), await page.hold('ArrowRight', 1000)) },
+      { name: 'drag a width to the left', at: 1.5, ends: 'left', during: async (page) => (await pressStart(page), await ready(page), await page.drag(right, mid, left, mid, 250)) },
+      { name: 'drag a width left, then a width right', at: 3.5, ends: 'right', during: async (page) => (await pressStart(page), await ready(page), await page.drag(right, mid, left, mid, 250), await sleep(1200), await page.drag(left, mid, right, mid, 250)) },
+      { name: 'hold the left key', at: 1.5, ends: 'left', during: async (page) => (await pressStart(page), await ready(page), await page.hold('ArrowLeft', 600)) },
+      { name: 'hold the left key, then the right', at: 3.5, ends: 'right', during: async (page) => (await pressStart(page), await ready(page), await page.hold('ArrowLeft', 600), await sleep(600), await page.hold('ArrowRight', 1000)) },
     ]
     const seen = await pool(tasks.map((task) => visit(`level=greenwood&seed=1&at=${task.at}`, { during: task.during })))
     for (const [place, task] of tasks.entries()) {
@@ -461,10 +469,10 @@ try {
     row('the cross after the turn stands higher than before it', 'webgpu', `rows ${round(crosses[0].centroid[1], 1)} before, ${round(crosses[2].centroid[1], 1)} after; road in view ahead after the turn ${seen[2].read.rig.ahead} seconds`, crosses[2].centroid[1] < crosses[0].centroid[1])
 
     const steered = await pool([
-      visit('level=greenwood&seed=1&mass=200&at=45', {}),
+      visit('level=greenwood&seed=1&mass=200&at=45', { during: pressStart }),
       // Unsteered, the count is 551 from the last loss on the middle line at 36 seconds; the drag comes after the
       // turn, at 40, and before the hold
-      visit('level=greenwood&seed=1&mass=200&at=45', { during: (page) => page.until('document.querySelector(".count")?.textContent === "551"', 60000).then(() => sleep(6000)).then(() => page.drag(899, 300, 0, 300, 250)) }),
+      visit('level=greenwood&seed=1&mass=200&at=45', { during: (page) => pressStart(page).then(() => page.until('document.querySelector(".count")?.textContent === "551"', 60000)).then(() => sleep(6000)).then(() => page.drag(899, 300, 0, 300, 250)) }),
     ])
     row('after the turn a drag to the left moves the mass to the left wall', 'webgpu', `data-x ${steered[0].read.x} unsteered, ${steered[1].read.x} with the drag, at tick ${steered[1].read.tick}`, steered[1].read.x < steered[0].read.x && steered[1].read.x <= -3.9)
   }

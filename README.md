@@ -19,7 +19,7 @@ Around them are zustand for game state, drei's helpers and a leva control panel 
 
 ## Controls
 
-Drag across the screen to steer, from wherever the drag begins: one screen width takes the crowd from one wall to the other. The left and right arrow keys, or A and D, steer too. The count at the top of the screen is the size of the crowd.
+Drag across the screen to steer, from wherever the drag begins: one screen width takes the crowd from one wall to the other. The left and right arrow keys, or A and D, steer too. Esc or P pauses a run and resumes it; the pause button and leaving the tab pause it too, and the pause screen holds the settings. The count at the top of the screen is the size of the crowd, and the bar under it shows how far along the level it has come.
 
 ## Workflow
 
