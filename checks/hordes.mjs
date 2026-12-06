@@ -43,7 +43,7 @@ const row = (check, backend, numbers, pass) => {
 // while the horde still stands, and the one in which the horde stands nearest the mass. And two moments for
 // pictures: one early, where the rig has settled and squads stand in the far band, and the second of those ticks
 const full = 2310
-const nearest = 3165
+const nearest = 3223
 const settled = 1338
 const at = (tick) => `level=greenwood&pilot&seed=1&at=${tick / 60}`
 
@@ -916,7 +916,7 @@ try {
     const laid = shown(first)
     const data = level.play.blockers
     row(
-      "a blocker's label says its count as laid: Greenwood's two, as its run is taken",
+      "a blocker's label says its count as laid: Greenwood's three, as its run is taken",
       'node',
       `the labels say ${quoted(laid)}; the level's blockers count ${data.map((one) => one.count).join(', ')}; labels in use ${live.size}; a prop on the scene for each of its two skins: ${scene.children.length}; each label stands over its own blocker, off the strip: ${first.world.blockers.every((blocker) => over(blocker.s, blocker.x).length === 1)}`,
       same(laid, data.map((one) => String(one.count))) && live.size === data.length && scene.children.length === 2 && failed.length === 0,
@@ -952,7 +952,7 @@ try {
       "a blocker's label shows nothing once the blocker is broken",
       'node',
       `the blockers broke in ticks ${first.world.blockers.map((blocker) => blocker.since).join(', ')}; what each label shows at the run's end: ${quoted(shown(first))}; ticks from a break on in which its label showed anything: ${after}`,
-      brokenAt.every((tick) => tick !== null) && after === 0 && same(shown(first), ['', '']),
+      brokenAt.every((tick) => tick !== null) && after === 0 && same(shown(first), data.map(() => '')),
     )
 
     // Tied again. The one kind of set piece built, the fall, is done once it has fallen and is never armed again,
@@ -999,12 +999,12 @@ try {
       amiss.length === 0 && same(told(wearing), ['4', '3', '2', '1', '', '4']) && same(whenBroken, ['', '7']) && same(again, ['4', '7']) && other?.told === 1,
     )
 
-    // A second run on the same stage. Greenwood's first run has ended with both labels hidden; the small run
+    // A second run on the same stage. Greenwood's first run has ended with every label hidden; the small run
     // above was taken after it. Each run taken from here is new, and every label is read as it is taken
     const takes = []
     const second = greenwood()
     take(second)
-    takes.push(['Greenwood again, after a run that broke both', shown(second), left(second), live.size, scene.children.length])
+    takes.push(['Greenwood again, after a run that broke every blocker', shown(second), left(second), live.size, scene.children.length])
     // Nothing has changed since the labels were last written, and they are written all the same
     const third = greenwood()
     take(third)

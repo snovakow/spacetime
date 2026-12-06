@@ -18,15 +18,24 @@ import { defineLevel } from '../../../../core/index.ts'
 // than the mass travels, and the mass's shots now fly behind it, into the horde. A mass of a few hundred holds
 // it off; one of two hundred is run down before the finish; and a long column loses some of its tail.
 //
+// Its captain stands before it at the valley's head. Once the mass has turned he throws onto the road where the
+// mass is making for, a ring and then the strike, every few seconds while it is within his reach, which no mass
+// that fills the road can wholly dodge. Beside the road at the valley's head a giant tree is held by a rope of
+// 360: the mass's shots wear it down on the way out, and finish it as the mass runs back, if the mass keeps to
+// that side, and the tree falls across the road behind the mass, onto the front of the horde.
+//
 // So the order the gates are taken in is the level's own choice:
 //
-//   as they come  (1 + 4 + 10) × 3 × 2, + 35, × 2 × 3 × 2: 1,500 at the turn, the most the mass draws, and + 150
-//                 on the way back, less what the horde takes of so long a column: 1,541
+//   as they come  (1 + 4 + 10) × 3 × 2, + 35, × 2 × 3 × 2: 1,500 at the turn, the most the mass draws, and + 200
+//                 on the way back, less two of the captain's strikes and what the horde takes of so long a
+//                 column: 1,630, where without the tree it would be 1,516
 //   at its best   the swinging doubling and the last one left for the way back. (1 + 4 + 10) × 3 + 35, × 2: 160;
-//                 less the rope's 35, × 3, less its squad's 2, + 150: 523 at the turn, and back × 2 × 2: 2,092
+//                 less the rope's 35, × 3, less its squad's 2, + 200: 573 at the turn, and back × 2 × 2, less what
+//                 the strikes take before each doubling: 2,128
 export const level = defineLevel({
   id: 'greenwood',
   name: 'Greenwood',
+  line: 'Your fire clears the road. Grow, turn back, and outrun what wakes.',
   play: {
     speed: 10,
     strip: {
@@ -56,7 +65,11 @@ export const level = defineLevel({
     blockers: [
       { count: 12, s: 170, x: -2.6, width: 2.4, frees: { gates: [5] } },
       { count: 150, s: 350, x: 0, width: 3, skin: 'rope', frees: { gates: [12], bodies: [4] } },
+      // The tree's rope, at the road's edge past the turn, where no mass comes to it
+      { count: 360, s: 410, x: -3.4, width: 1.2, skin: 'rope', frees: { setPieces: [0] } },
     ],
+    setPieces: [{ kind: 'fall', id: 'tree', onto: { s: [382, 422] } }],
+    bosses: [{ s: 436, x: 0, health: 400, toll: 20, attacks: [{ kind: 'impact', radius: 1.4, warn: 1.5, open: { from: 40, to: 75 } }] }],
     gates: [
       { kind: 'add', by: 4, s: 20, x: -2, width: 3.6 },
       { kind: 'add', by: 2, s: 20, x: 2, width: 3.6 },
@@ -72,8 +85,9 @@ export const level = defineLevel({
       { kind: 'multiply', by: 2, s: 305, x: 2, width: 3.6, ways: { pair: 1 } },
       { kind: 'multiply', by: 3, s: 362, x: 0, width: 3 },
       { kind: 'multiply', by: 2, s: 385, x: 2, width: 3.6 },
-      { kind: 'add', by: 150, s: 385, x: -2, width: 3.6 },
+      { kind: 'add', by: 200, s: 385, x: -2, width: 3.6 },
     ],
-    tuning: { capacity: { bodies: 6400 } },
+    // The captain throws while the mass is within a hundred of him, resting two and a half seconds between
+    tuning: { capacity: { bodies: 6400 }, phases: { boss: { range: 100, rest: 2.5 } } },
   },
 })
