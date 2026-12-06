@@ -127,3 +127,41 @@ await test('a phase finds a kind, and its numbers as the run holds them, by the 
   step(world, { ...context, kinds: tables, level: own, tuning: mergeTuning(gatherTuning(tables), { maxSteps: 2 }, gatherTuning({ ...tables, gates: { plus: { ...plus, tuning: { gain: 10 } } } })) }, [taking])
   assert.equal(world.count, 14)
 })
+
+await test('a step follows the depth of the mass once its phases have run, whatever list it is handed', () => {
+  const { world, context } = start()
+  const most = context.tuning.phases.form.settle / 60
+  // Three units a way apart about the centre: half the depth of such a mass is twice the mean of how far they
+  // stand from it, 16 / 3
+  spawn(world.units, -4, 0)
+  spawn(world.units, 4, 0)
+  assert.deepEqual([...world.depth], [0, 0])
+  // No phase of the list follows it: the step does, by no more than a tick of the formation's rate
+  step(world, context, [])
+  assert.deepEqual([...world.depth], [0, most])
+  step(world, context, names.map(() => stubPhase))
+  assert.deepEqual([...world.depth], [most, 2 * most])
+  // It closes on the mass as the tick's first frame draws it: what a phase has left of the units, each where it
+  // stood a tick ago. A phase that leaves the one unit at the centre leaves nothing to measure
+  const thinning: Phase = {
+    tuning: {},
+    run(during) {
+      during.units.count = 1
+    },
+  }
+  step(world, context, [thinning])
+  assert.deepEqual([...world.depth], [2 * most, most])
+  // And one that moves the units is measured a tick later, where they then stood
+  const world2 = start().world
+  spawn(world2.units, 0, 0)
+  const parting: Phase = {
+    tuning: {},
+    run(during) {
+      during.units.s[1] = 6
+    },
+  }
+  step(world2, context, [parting])
+  assert.deepEqual([...world2.depth], [0, 0])
+  step(world2, context, [])
+  assert.deepEqual([...world2.depth], [0, most])
+})

@@ -9,7 +9,7 @@ import type { BuiltLevel, Specs } from './level.ts'
 import { validateLevel } from './level.ts'
 import { courseLength, travelled } from './phases/advance.ts'
 import { resultOf } from './phases/finish.ts'
-import { muster } from './phases/form.ts'
+import { halfDepth, muster } from './phases/form.ts'
 import { pilot } from './pilot.ts'
 import { createRandom } from './random.ts'
 import { kinds as registered } from './registry.ts'
@@ -175,6 +175,8 @@ export function createRun(level: BuiltLevel<Specs>, options: RunOptions): Run {
   if (options.mass !== undefined) world.count = Math.max(1, Math.floor(options.mass))
   if (options.sight !== undefined) world.sight = options.sight
   muster(world, context, world.centre.s, world.centre.x, 0)
+  // The depth the mass is followed by starts whole, at what the mass measures as it is drawn up
+  world.depth.fill(halfDepth(world))
 
   // Each phase, and the level's verb where it is built, makes what it keeps of this world from one tick to the
   // next: here, once, with the world laid and the mass drawn up, so that the first tick makes none of it

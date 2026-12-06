@@ -8,7 +8,7 @@ import { boss } from './phases/boss.ts'
 import { contact } from './phases/contact.ts'
 import { elements } from './phases/elements.ts'
 import { finish } from './phases/finish.ts'
-import { form } from './phases/form.ts'
+import { followDepth, form } from './phases/form.ts'
 import { gates } from './phases/gates.ts'
 import { journeyRules } from './phases/journeyRules.ts'
 import { pickups } from './phases/pickups.ts'
@@ -62,9 +62,10 @@ function remember(crowd: Crowd): void {
   }
 }
 
-// One tick of the rules: where everything stands is kept as where it stood, each phase runs in its order, and
-// the tick is counted. A cue queued on the way carries the tick the step began at. The list is the step's own
-// unless a test hands another
+// One tick of the rules: where everything stands is kept as where it stood, each phase runs in its order, the
+// depth the mass is followed by moves once, and the tick is counted. A cue queued on the way carries the tick
+// the step began at. The list is the step's own unless a test hands another, and the depth is followed whatever
+// the list
 export function step(world: World, context: StepContext, list: readonly Phase[] = phases): void {
   remember(world.units)
   remember(world.bodies)
@@ -73,6 +74,7 @@ export function step(world: World, context: StepContext, list: readonly Phase[] 
   world.centre.lastS = world.centre.s
   world.centre.lastX = world.centre.x
   for (let phase = 0; phase < list.length; phase++) list[phase].run(world, context)
+  followDepth(world, context)
   world.tick += 1
   world.time += context.dt
 }

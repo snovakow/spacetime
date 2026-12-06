@@ -10,9 +10,10 @@ import type { StripFrame, StripShape } from './strip/shape.ts'
 
 // The rig is the camera. It sits behind the mass and above it in the strip's own frame, and looks down the strip
 // towards its far end: it pitches, and never yaws against the strip, so the far end is always up the picture.
-// Where it stands is worked out afresh from the run at the instant drawn. From one frame to the next it keeps
-// the fastest it has swung and the depth of the mass as it has followed it, and both move only as the game's
-// own time does, so a run that is held draws one picture for as long as it is held
+// Where it stands is worked out afresh from the run at the instant drawn, and from nothing the rig keeps: the
+// depth of the mass it stands off by is the world's own, followed by the run's ticks, so a tick that is held
+// draws one picture however the frames fell on the way to it. From one frame to the next the rig keeps only
+// what a check reads of it, the fastest it has swung and the furthest it has shaken
 
 const degrees = Math.PI / 180
 
@@ -34,12 +35,8 @@ const view = 50
 const tallView = 65
 // What is kept clear beside the strip when it is fitted across the picture
 const margin = 0.6
-// How much further off the rig stands for each unit of the mass's half depth
+// How much further off the rig stands for each unit of the mass's half depth, as the world follows it
 const grow = 0.025
-// The most the depth the rig goes by changes in a second, in the strip's units. The depth measured drops at
-// once when a gate sets new units down at the centre and when a mass that turns folds through itself, and comes
-// back within the second: followed no faster than this, neither moves the rig
-const settle = 1
 // How far across the strip the rig follows the mass: all the way would hold the mass still and swing the
 // strip's walls, and none would let the mass leave a tall picture
 const follow = 0.4
@@ -90,9 +87,8 @@ export function disposeMark(mark: Mesh<PlaneGeometry, MeshBasicNodeMaterial>): v
 
 // Where each number the rig keeps stands in its array: where it stands along the strip, the stretch in the
 // picture, its yaw and pitch, the fastest it has swung, the seconds of road ahead, the furthest it has shaken,
-// the instant last drawn in ticks, which is no number where the frame before drew another run, and half the
-// depth of the mass as the rig has followed it
-const at = { s: 0, near: 1, far: 2, yaw: 3, pitch: 4, fastest: 5, ahead: 6, shaken: 7, drawn: 8, depth: 9 } as const
+// and the instant last drawn in ticks, which is no number where the frame before drew another run
+const at = { s: 0, near: 1, far: 2, yaw: 3, pitch: 4, fastest: 5, ahead: 6, shaken: 7, drawn: 8 } as const
 
 // The colour and the size of the rig's own mark, the cross at the mass's centre
 const crossColour = '#ff00ff'
@@ -122,20 +118,9 @@ export const rig: MakeDrawer<RigDrawer> = (context) => {
   // What the rig keeps and gives out. The numbers are kept in one array, and not in variables of this function,
   // since a number with a fraction that is written to such a variable is made anew on the heap at every write,
   // and these are written in every frame
-  const kept = new Float64Array(10)
+  const kept = new Float64Array(9)
   kept[at.far] = reach
   kept[at.drawn] = NaN
-
-  // Half the depth of the mass along the strip, as twice the mean of how far its units stand from its centre,
-  // which it is for a mass spread evenly: the place of the rearmost would jump as one unit is lost
-  function halfDepth(alpha: number, centreS: number): number {
-    if (!run) return 0
-    const units = run.world.units
-    if (units.count === 0) return 0
-    let sum = 0
-    for (let row = 0; row < units.count; row++) sum += Math.abs(units.lastS[row] + (units.s[row] - units.lastS[row]) * alpha - centreS)
-    return (2 * sum) / units.count
-  }
 
   // How far the nearest front behind the mass stands from its centre, or Infinity where none comes
   function frontGap(centreS: number): number {
@@ -211,12 +196,9 @@ export const rig: MakeDrawer<RigDrawer> = (context) => {
       }
       const width = run ? run.level.play.strip.width : 8
       const fit = Math.max(1, (width / 2 + margin) / (before.distance * half * aspect))
-      // The depth follows what is measured by no more than its rate allows for the game's time since the frame
-      // before, and takes it whole on a run's first frame and where a run has begun again
-      const passed = (drawn - kept[at.drawn]) * tickLength
-      const measured = halfDepth(alpha, centreS)
-      const depth = passed >= 0 ? kept[at.depth] + Math.max(-settle * passed, Math.min(settle * passed, measured - kept[at.depth])) : measured
-      kept[at.depth] = depth
+      // Half the depth of the mass, as the world has followed it tick by tick, mixed between the last two ticks
+      // as a unit's places are
+      const depth = world ? world.depth[0] + (world.depth[1] - world.depth[0]) * alpha : 0
 
       let distance = lerp(before.distance, after.distance, turned) * fit * (1 + grow * depth)
       const elevation = lerp(before.elevation, after.elevation, turned) * degrees
@@ -281,6 +263,8 @@ export const rig: MakeDrawer<RigDrawer> = (context) => {
       kept[at.yaw] = Math.atan2(looks.x, looks.z) / degrees
       kept[at.pitch] = Math.asin(Math.max(-1, Math.min(1, -looks.y))) / degrees
       stands.set(0, height, s - centreS).normalize()
+      // The game's time since the frame before, which is no number on a run's first frame
+      const passed = (drawn - kept[at.drawn]) * tickLength
       if (passed > 0 && passed < 0.25) {
         const swung = Math.max(looks.angleTo(lastLooks), stands.angleTo(lastStands)) / degrees / passed
         if (swung > kept[at.fastest]) kept[at.fastest] = swung

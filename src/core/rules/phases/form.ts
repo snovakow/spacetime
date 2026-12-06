@@ -55,11 +55,45 @@ export function muster(world: World, context: StepContext, s: number, x: number,
   }
 }
 
+// Twice the mean of how far a crowd's rows stand along the strip from a place, by the places given. For a mass
+// spread evenly about its centre that is half its depth, and it is measured so since the place of the rearmost
+// would jump as one unit is lost
+function spread(count: number, places: Float32Array, about: number): number {
+  if (count === 0) return 0
+  let sum = 0
+  for (let row = 0; row < count; row++) sum += Math.abs(places[row] - about)
+  return (2 * sum) / count
+}
+
+// Half the depth of the mass along the strip, as it stands
+export function halfDepth(world: World): number {
+  return spread(world.units.count, world.units.s, world.centre.s)
+}
+
 interface FormNumbers {
   // How fast a unit closes on its slot: the share of the way it covers each second, as a rate
   ease: number
   // How far a unit keeps from a wall and from the strip's edge: half its own width
   margin: number
+  // The most the depth the mass is followed by changes in a second, in the strip's units. The depth measured
+  // drops at once when a gate sets new units down at the centre and when a mass that turns folds through itself,
+  // and comes back within the second: followed no faster than this, neither moves what is drawn by it
+  settle: number
+}
+
+// Follows the mass's depth for one tick: where the followed depth stood is kept, and it closes on what is
+// measured by no more than the phase's rate allows a tick. The step asks this once its phases have run, and not
+// the formation in its own turn, since a phase after it may gain the mass units or lose it some. What is
+// measured is the mass as the tick's first frame draws it: every unit it holds now, each where it stood a tick
+// ago, and one just gained where it was set down. So the units a tick has gained or lost and the places the rest
+// are measured at are of one instant, and a gate's new units move the followed depth from the frame that first
+// shows them
+export function followDepth(world: World, context: StepContext): void {
+  const depth = world.depth
+  const most = context.tuning.phases.form.settle * tickLength
+  const measured = spread(world.units.count, world.units.lastS, world.centre.lastS)
+  depth[0] = depth[1]
+  depth[1] += Math.max(-most, Math.min(most, measured - depth[1]))
 }
 
 // Keeps the formation: the units follow the count, are carried along the strip with the centre, and each eases
@@ -67,7 +101,7 @@ interface FormNumbers {
 // and they fit the lane the centre stands in, so the mass stretches through a gap. Easing is in real time, as
 // steering is, so a swerve trails the same at any pace
 export const form: Phase<FormNumbers> = {
-  tuning: { ease: 8, margin: 0.2 },
+  tuning: { ease: 8, margin: 0.2, settle: 1 },
   run(world, context) {
     const centre = world.centre
     muster(world, context, centre.s, centre.x, 0)

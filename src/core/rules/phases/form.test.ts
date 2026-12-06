@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { tickLength } from '../clock.ts'
-import { levelWith } from '../fixture.ts'
+import { fixtureLevel, levelWith } from '../fixture.ts'
 import { merge, ranks } from '../formation.ts'
 import type { Kinds } from '../registry.ts'
 import { kinds } from '../registry.ts'
 import type { Run } from '../run.ts'
 import { createRun } from '../run.ts'
 import { tuning } from '../tuning.ts'
-import { form } from './form.ts'
+import { form, halfDepth } from './form.ts'
 
 const open = levelWith({ gates: [], pickups: [] })
 const { spacing } = kinds.formations.rows.tuning
@@ -166,4 +166,133 @@ await test('a level names its formation, and one whose tables hold none of that 
   const bare = createRun(open, { seed: 1, mass: 5, kinds: { ...kinds, formations: {} } })
   drive(bare, 180)
   for (const unit of places(bare)) assert.ok(Math.abs(unit.s - bare.world.centre.s) < 1e-3 && Math.abs(unit.x) < 1e-6)
+})
+
+await test('the depth of the mass is followed tick by tick, and never faster than the rate the phase keeps', () => {
+  assert.equal(form.tuning.settle, 1)
+  assert.equal(tuning.phases.form.settle, 1)
+  const most = form.tuning.settle * tickLength
+
+  // The measure is half the depth of a mass spread evenly: twice the mean of how far its units stand from its
+  // centre. A mass that has closed up is followed at just that, but for how finely a place is kept
+  const steady = createRun(open, { seed: 1, mass: 300 })
+  drive(steady, 900)
+  const centre = steady.world.centre.s
+  const measured = (2 * places(steady).reduce((sum, unit) => sum + Math.abs(unit.s - centre), 0)) / 300
+  assert.ok(measured > 1, `a mass of 300 measures ${measured}`)
+  assert.ok(Math.abs(halfDepth(steady.world) - measured) < 1e-12)
+  assert.ok(Math.abs(steady.world.depth[1] - measured) < 1e-4)
+  assert.ok(Math.abs(steady.world.depth[0] - measured) < 1e-4)
+
+  // The pilot's run of the fixture, whose gates swell the mass and cut it. After each tick the world holds where
+  // the followed depth stood a tick ago and where it stands now, the two no more than a tick of the rate apart.
+  // What it closes on is the mass as the tick's first frame draws it: the units it holds once the tick is done,
+  // each where it stood a tick ago, about where the centre stood
+  const run = createRun(fixtureLevel, { seed: 1, pilot: true })
+  let was = run.world.depth[1]
+  let atRate = 0
+  let slower = 0
+  let jumps = 0
+  let deepest = 0
+  for (let tick = 0; tick < 3000; tick++) {
+    const stood = halfDepth(run.world)
+    drive(run, 1)
+    const { units, centre: middle } = run.world
+    const [last, now] = run.world.depth
+    assert.equal(last, was, `tick ${tick}: where it stood a tick ago`)
+    assert.ok(Math.abs(now - last) <= most * (1 + 1e-9), `tick ${tick}: moved ${now - last}`)
+    let sum = 0
+    for (let row = 0; row < units.count; row++) sum += Math.abs(units.lastS[row] - middle.lastS)
+    const drawn = units.count > 0 ? (2 * sum) / units.count : 0
+    assert.ok(Math.abs(now - (was + Math.max(-most, Math.min(most, drawn - was)))) < 1e-12, `tick ${tick}: closed on ${drawn}`)
+    if (Math.abs(now - last) >= most * (1 - 1e-9)) atRate += 1
+    else if (now !== last) slower += 1
+    // What is measured may move many times as far in a tick, where a gate sets new units down at the centre
+    if (Math.abs(halfDepth(run.world) - stood) > 10 * most) jumps += 1
+    deepest = Math.max(deepest, now)
+    was = now
+  }
+  assert.ok(atRate > 100, `${atRate} ticks at the rate`)
+  assert.ok(slower > 100, `${slower} ticks slower than the rate`)
+  assert.ok(jumps > 0, `${jumps} ticks in which the measure jumped`)
+  assert.ok(deepest > 1, `the deepest it was followed at is ${deepest}`)
+
+  // A gate's new units are set down at the centre, and the followed depth turns towards them in the tick that
+  // gains them: by the frame that first shows them, and not a tick after it
+  const gated = createRun(levelWith({ gates: [{ kind: 'add', by: 200, s: 100, x: 0, width: 7 }], pickups: [] }), { seed: 1, mass: 300 })
+  while (gated.count === 300) drive(gated, 1)
+  const [before, after] = gated.world.depth
+  assert.ok(before > 1)
+  assert.ok(Math.abs(after - (before - most)) < 1e-12, `it stood at ${before} and stands at ${after}`)
+
+  // With no unit left there is no depth to follow, and it settles to none at the same rate
+  const lost = createRun(open, { seed: 1, mass: 300 })
+  drive(lost, 600)
+  const had = lost.world.depth[1]
+  lost.world.count = 0
+  drive(lost, 2)
+  assert.equal(lost.world.units.count, 0)
+  assert.ok(Math.abs(lost.world.depth[1] - (had - 2 * most)) < 1e-12)
+})
+
+await test('the followed depth is the same at the same tick, whatever frames led to it', () => {
+  const idle = { steer: 0, pace: 0 }
+  const upTo = 3000
+  // A tick at a time: the followed depth after every tick
+  const stepped = createRun(fixtureLevel, { seed: 1, pilot: true })
+  const byTick = [stepped.world.depth[1]]
+  for (let tick = 0; tick < upTo; tick++) {
+    stepped.advance(tickLength, idle)
+    byTick.push(stepped.world.depth[1])
+  }
+
+  // Frames counted in quarters of a tick: ones that fall between ticks, ones that take two ticks at once, three,
+  // and five, which is the most a frame takes, and ones of every length up to that, mixed
+  const patterns: readonly { readonly name: string; readonly quarters: (frame: number) => number; readonly most: number }[] = [
+    { name: 'half a tick a frame', quarters: () => 2, most: 1 },
+    { name: 'three quarters of a tick a frame', quarters: () => 3, most: 1 },
+    { name: 'two ticks a frame', quarters: () => 8, most: 2 },
+    { name: 'three ticks a frame', quarters: () => 12, most: 3 },
+    { name: 'five ticks a frame', quarters: () => 20, most: 5 },
+    { name: 'frames of a quarter of a tick to five ticks, mixed', quarters: (frame) => 1 + ((frame * 7919 + ((frame * 31) % 17)) % 20), most: 5 },
+  ]
+  assert.equal(tuning.maxSteps, 5)
+  for (const { name, quarters, most } of patterns) {
+    const run = createRun(fixtureLevel, { seed: 1, pilot: true })
+    let longest = 0
+    let read = 0
+    for (let frame = 0; run.tick < upTo - 5; frame++) {
+      const took = run.advance(quarters(frame) / 240, idle)
+      longest = Math.max(longest, took)
+      if (took === 0) continue
+      assert.equal(run.world.depth[1], byTick[run.tick], `${name}: at tick ${run.tick}`)
+      assert.equal(run.world.depth[0], byTick[run.tick - 1], `${name}: a tick before tick ${run.tick}`)
+      read += 1
+    }
+    assert.equal(longest, most, `${name}: the most ticks a frame took`)
+    assert.ok(read >= (upTo - 10) / most, `${name}: ${read} frames read`)
+  }
+})
+
+await test('a run takes the measure of its own mass whole as it is made', () => {
+  // A run played until its mass stands deep
+  const first = createRun(fixtureLevel, { seed: 1, pilot: true })
+  drive(first, 2400)
+  assert.ok(first.world.depth[1] > 1)
+  // The same level begun again: its mass is drawn up at its centre, which measures nothing, and the depth is
+  // that at once, and neither eased from where the run before left its own nor moved by it
+  const again = createRun(fixtureLevel, { seed: 1, pilot: true })
+  assert.equal(halfDepth(again.world), 0)
+  assert.deepEqual([...again.world.depth], [0, 0])
+  // And a run started at a count is whole as well: both numbers are what its mass measures
+  const many = createRun(open, { seed: 1, mass: 300 })
+  assert.deepEqual([...many.world.depth], [halfDepth(many.world), halfDepth(many.world)])
+  // From there it is followed as in any tick: the first tick's first frame draws the mass at its centre still,
+  // and the second's draws it spread
+  drive(many, 1)
+  assert.ok(halfDepth(many.world) > tickLength)
+  assert.deepEqual([...many.world.depth], [0, 0])
+  drive(many, 1)
+  assert.deepEqual([...many.world.depth], [0, form.tuning.settle * tickLength])
+  assert.ok(first.world.depth[1] > 1, 'the run before keeps its own')
 })

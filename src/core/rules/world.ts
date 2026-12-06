@@ -135,6 +135,10 @@ export interface World {
   // What the mass has picked up, a tally for each type of pickup
   readonly gathered: Float32Array
   readonly centre: { s: number; x: number; lastS: number; lastX: number }
+  // Half the depth of the mass along the strip as the formation follows it, which is no faster than its own
+  // rate: where that stood a tick ago, and where it stands now. A drawing mixes the two as it mixes a unit's
+  // places, so what it stands off the mass by is the same at the same instant however its frames fell
+  readonly depth: Float64Array
   readonly units: Crowd
   readonly bodies: Crowd
   readonly shots: Crowd
@@ -245,6 +249,7 @@ export function createWorld(level: BuiltLevel<Specs>, tuning: Tuning, naming: Na
     turned: -1,
     gathered: new Float32Array(tallies),
     centre: { s: 0, x: 0, lastS: 0, lastX: 0 },
+    depth: new Float64Array(2),
     units: createCrowd(tuning.capacity.units),
     bodies: createCrowd(tuning.capacity.bodies),
     shots: createCrowd(tuning.capacity.shots),
