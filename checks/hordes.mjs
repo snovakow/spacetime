@@ -955,8 +955,9 @@ try {
       brokenAt.every((tick) => tick !== null) && after === 0 && same(shown(first), ['', '']),
     )
 
-    // Tied again. No kind of set piece is built yet, so the level is the rules' own small one over a table made
-    // here: a verb that wears the first blocker by half a tick, and a set piece this check arms by hand
+    // Tied again. The one kind of set piece built, the fall, is done once it has fallen and is never armed again,
+    // so the level is the rules' own small one over a table made here: a verb that wears the first blocker by half
+    // a tick, and a set piece this check arms by hand
     const chip = { built: true, tuning: {}, act: (world, spec) => void (world.tick < spec.until && !world.blockers[0].broken ? (world.blockers[0].count -= 0.5) : 0) }
     const prop = { built: true, tuning: {}, step() {} }
     const small = (blockers, more = {}) =>
