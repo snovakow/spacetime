@@ -2,6 +2,10 @@
 
 Version Release Notes
 
+## 0.2.2 - 2026-12-06
+
+- Backend improvements
+
 ## 0.2.1 - 2026-12-06
 
 - App improvement
