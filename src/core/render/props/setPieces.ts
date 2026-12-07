@@ -7,7 +7,9 @@ import type { Prop, PropSkin } from './skin.ts'
 // The set pieces, drawn from the rules' own list. A level names each of its pieces, so a look gives a skin for
 // each name, and this drawer builds the look's skin for each piece or the plain form in its place. A piece is
 // drawn by its stage and by what is left of its act; one that a blocker riding ahead of the mass frees stands
-// where that blocker is drawn, so that both keep step with the mass between two steps
+// where that blocker is drawn, so that both keep step with the mass between two steps. A piece that a blocker
+// frees is held by that blocker, its binding, and its skin is told how much of the binding is left, so that fire
+// spent on the binding is seen to pay before it breaks
 
 // How thick a plain piece is, as a share of a unit, and its size where its kind keeps none
 const thickness = 0.6
@@ -102,6 +104,11 @@ export const setPieces: MakeDrawer = (context) => {
   // The pieces a blocker that rides frees, each with how far ahead of the mass that blocker rides
   let riding: number[] = []
   let ahead: number[] = []
+  // The pieces that a blocker holds and whose skin is told of it, each with the blockers that hold it, by their
+  // places in the rules' list, and every blocker's whole count as the level lays it
+  let bound: number[] = []
+  let holders: number[][] = []
+  let whole: number[] = []
 
   function clear(): void {
     for (const one of dressed) {
@@ -112,13 +119,31 @@ export const setPieces: MakeDrawer = (context) => {
     skins = []
     riding = []
     ahead = []
+    bound = []
+    holders = []
+    whole = []
     world = null
   }
 
+  // Each piece as the last step left it, and then each held piece's skin told what is left of its binding: the
+  // blocker's count over the count the level lays it with, as the plain blocker works out how far it sinks, and
+  // the least of them where several hold one piece
   function write(): void {
     if (!world) return
     const list = world.setPieces
     for (let place = 0; place < list.length; place++) skins[place].prop.set(place, list[place])
+    for (let at = 0; at < bound.length; at++) {
+      const place = bound[at]
+      const by = holders[at]
+      let left = 1
+      for (let each = 0; each < by.length; each++) {
+        const blocker = world.blockers[by[each]]
+        const laid = whole[by[each]]
+        const share = blocker.broken || !(laid > 0) ? 0 : Math.max(0, Math.min(1, blocker.count / laid))
+        if (share < left) left = share
+      }
+      skins[place].prop.bound?.(place, left)
+    }
   }
 
   return {
@@ -158,6 +183,20 @@ export const setPieces: MakeDrawer = (context) => {
           riding.push(place)
           ahead.push(blocker.s)
         }
+      }
+      // Which blocker holds which piece is worked out here, once, so that a step makes nothing. A piece whose
+      // skin does not ask to be told is left out, the plain one among them
+      const blockers = play.blockers ?? []
+      whole = run.world.blockers.map((blocker, index) => blockers[index]?.count ?? blocker.count)
+      for (let place = 0; place < list.length; place++) {
+        if (!skins[place].prop.bound) continue
+        const by: number[] = []
+        blockers.forEach((blocker, index) => {
+          if (index < whole.length && blocker.frees?.setPieces?.includes(place)) by.push(index)
+        })
+        if (by.length === 0) continue
+        bound.push(place)
+        holders.push(by)
       }
       world = run.world
       write()

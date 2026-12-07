@@ -17,6 +17,13 @@ export interface Prop<T> {
   // blocker that rides, and the set piece it frees. A skin without this draws such a thing where the last step
   // left it
   move?(index: number, s: number, x: number): void
+  // How much is left of the binding that holds one thing, for a thing that something else of the level holds
+  // until it is worn through, as a blocker holds the set piece it frees: 1 while the binding is whole, less as
+  // it is worn, 0 once it is broken, and 1 again where it is tied again. It is told when a step is taken, after
+  // set, and never of a thing that nothing holds. The view of the run holds no blocker's count, so this is the
+  // only way a skin hears of it: with it a skin shows a fall or a helper coming before the binding breaks, and a
+  // skin without it shows nothing of the binding
+  bound?(index: number, left: number): void
   // Each frame, from the context's view of the run. A figure's mixer is the skin's own, stepped here by the
   // game's ticks
   update?(): void
