@@ -2,6 +2,19 @@
 
 Version Release Notes
 
+## 0.3.0 - 2026-12-06
+
+- Level card: name, one line on the level, and the stars and best count won so far
+- Captain at the head of the valley, with a health bar, whose strikes land where the crowd is headed, each warned by a ring
+- Tree held by a rope beside the road, falling across it when the rope breaks and crushing what stands there
+- Result: stars, count and best count, or on a loss how far the crowd got and what the boss had left, with Retry
+- Pause by Esc, P, the pause button or leaving the tab, with Resume, Retry and settings for sound, haptics, quality and Reduce motion
+- Stars, best counts and settings kept between visits
+- Sound effects
+- Progress bar along the course with the turn marked, and a meter of the count against critical mass with each star's mark
+- Steering hint until the first steer, on a device with no level finished
+- Screen kept awake during a run
+
 ## 0.2.2 - 2026-12-06
 
 - Backend improvements
