@@ -34,7 +34,7 @@ You need Node.js 22.12 or later, and a browser with WebGPU or WebGL 2. Then run 
 
 To play it on an iPhone, run `node checks/secure.mjs` on a Mac instead. It starts the dev server and serves it over HTTPS on the local network, under a certificate it makes itself, since Safari on an iPhone runs the page far too slowly from a plain-HTTP address and offers WebGPU only over HTTPS. It prints the address to open on the phone, and how to accept the certificate there.
 
-The scene draws with WebGPU where the browser has it, and with WebGL 2 elsewhere. Adding `?webgl` to the address draws with WebGL 2 anyway, to compare the two. The browser's console says which of the two is drawing.
+The scene draws with WebGPU where the browser has it, and with WebGL 2 elsewhere. Adding `?webgl` to the address draws with WebGL 2 anyway, to compare the two. The browser's console says which of the two is drawing. Where WebGPU fails in play, the page switches to WebGL 2 and the run goes on from where it stood.
 
 The page draws at one of three quality tiers, Phone, Mid and Full, each with more detail than the one before. It guesses a tier from the device and corrects it by how fast frames come, stepping down a tier in play rather than slowing; the console says each step. The Quality setting holds a tier, and so does `?tier=phone`, `?tier=mid` or `?tier=full` in the address.
 
