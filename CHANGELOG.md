@@ -2,6 +2,10 @@
 
 Version Release Notes
 
+## 0.4.1 - 2026-12-07
+
+- Backend improvements
+
 ## 0.4.0 - 2026-12-07
 
 - Quality tiers Phone, Mid and Full, from least detail to most, with Auto choosing one for the device and stepping down in play rather than slowing
