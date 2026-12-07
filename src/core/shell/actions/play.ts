@@ -54,7 +54,7 @@ export const play: MakeActions<PlayActions> = (host) => {
       host.steer.reset()
 
       // The level's look where it is loaded already, and otherwise plain until it is
-      const key = found.level.look
+      const key = found.level.look ?? host.looks.own
       const held = key === undefined ? null : host.looks.held(key)
       store.setState({ screen: 'playing', journey: found.journey.id, level: id, run, sequence: null, look: held ? held.default : null, sound: held?.sound ?? null, variant: flags.variant, ready: null })
       if (key !== undefined && !held) {

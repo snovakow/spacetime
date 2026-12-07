@@ -39,7 +39,7 @@ export const level: MakeActions<LevelActions> = (host) => {
         return
       }
       // The card holds no run: the run is made as the card is left, so that its clock starts at the press
-      const key = found.level.look
+      const key = found.level.look ?? host.looks.own
       const held = key === undefined ? null : host.looks.held(key)
       store.setState({ screen: 'card', journey: found.journey.id, level: id, run: null, sequence: null, look: held ? held.default : null, sound: held?.sound ?? null, variant: flags.variant })
       if (key !== undefined && !held) {
