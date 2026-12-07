@@ -72,6 +72,7 @@ function nodeStage() {
   const state = { ready: 0, renders: 0 }
   const renderer = {
     backend: {},
+    shadowMap: { enabled: false },
     info: { render: { drawCalls: 0 }, memory: { geometries: 0, textures: 0, texturesSize: 0 } },
     getRenderTarget: () => null,
     setRenderTarget() {},
