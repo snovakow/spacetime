@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import * as arcs from './effects/arcs.ts'
+import * as lattice from './effects/lattice.ts'
+import * as layers from './effects/layers.ts'
+import * as lights from './effects/lights.ts'
+import * as links from './effects/links.ts'
+import * as ribbons from './effects/ribbons.ts'
+import * as trails from './effects/trails.ts'
 import { drawTile } from './tile.ts'
 import type { Canvas2D, TileSpec } from './tile.ts'
 
@@ -83,4 +90,24 @@ await test('a tile that does not move is drawn once, for tick 0, and one stilled
   const moving = drawTile(free.spec, context, 16, {}, { still: true })
   moving.to(0)
   assert.equal(moving.to(2), true)
+})
+
+await test('a technique says it is light only where it fades a trail and is given no ground', () => {
+  const trailing = (under?: string): TileSpec[] => [
+    trails.tile({ under }),
+    trails.tile({ kind: 'swirl', under }),
+    ribbons.tile({ under }),
+    lattice.tile({ under }),
+    lights.tile({ kind: 'liquid', under }),
+    links.tile({ kind: 'stars', under }),
+  ]
+  for (const spec of trailing()) assert.equal(spec.light, true)
+  for (const spec of trailing('#102030')) assert.equal(spec.light, undefined)
+  const still = (under?: string): TileSpec[] => [
+    lights.tile({ under }),
+    links.tile({ under }),
+    arcs.tile({ under }),
+    layers.tile({ layers: [{ colour: '#334455', height: 0.4, rough: 0.1, slide: 1 }], under }),
+  ]
+  for (const spec of [...still(), ...still('#102030')]) assert.equal(spec.light, undefined)
 })

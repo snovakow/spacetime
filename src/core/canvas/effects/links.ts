@@ -17,6 +17,9 @@ import type { Canvas2D, Colours, TileOptions, TileSpec } from '../tile.ts'
 // to where it was a step before, and the tile fades, so a fast stretch strings its stars apart and a slow one
 // lays them close and bright
 
+// Stars leave a trail: with no ground they fade it on black, where a trail fades out exactly, and the tile says it
+// is light, which the stage lays clear where it is black. A net leaves none, and a tile of it with no ground is
+// clear wherever nothing of it lies
 export interface Options extends TileOptions {
   // A net of nodes and their lines, or stars strung along the paths of guides that wander. A net where left out
   readonly kind?: 'net' | 'stars'
@@ -112,6 +115,7 @@ export const tile = (options: Options = {}): TileSpec => {
   return {
     loop,
     moves: true,
+    ...(stars && options.under === undefined ? { light: true as const } : {}),
     draw(context, size, tick, given) {
       const scale = toReference(context, size)
       const under = options.under === undefined ? undefined : colourOf(given, options.under)
@@ -126,7 +130,7 @@ export const tile = (options: Options = {}): TileSpec => {
         }
       }
       if (stars) {
-        fade(context, trail, under)
+        fade(context, trail, under ?? '#000000')
         context.globalCompositeOperation = 'lighter'
         context.lineWidth = 1
         for (let pair = 0; pair < count; pair++) {

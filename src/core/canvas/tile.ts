@@ -68,6 +68,11 @@ export interface TileSpec {
   // The one tick it is drawn for where motion is stilled, and held at: a tile that flashes names one, and one
   // that leaves this out moves there as it does anywhere
   readonly still?: number
+  // Drawn as light on black, and laid clear where it is black: each pixel as solid as its brightest channel,
+  // and its colour that colour over its solid, as light added over a clear canvas would read. A trail fades out
+  // exactly toward black, and toward clear it cannot, since erasing a share of a faint alpha leaves it as it
+  // was; so a technique that fades a trail and is given no ground draws on black and says so here
+  readonly light?: true
   // Draws the tile for a tick, on a square canvas this many pixels a side, in the look's colours. The tick is
   // even, from 0 up to its loop. It is asked in step order, every two ticks from 0 up to its loop and round
   // again, and for one whole loop before it is first shown, baked or measured, so a trail it leaves has faded in

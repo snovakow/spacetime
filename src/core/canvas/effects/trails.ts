@@ -14,6 +14,8 @@ import type { Canvas2D, Colours, TileOptions, TileSpec } from '../tile.ts'
 // loop, each step drawn in a few parts with the tile faded between, so a trail is dots that overlap and fade
 // smoothly along its length
 
+// With no ground it fades its trails on black, where a trail fades out exactly, and its tile says it is light: the
+// stage lays it clear where it is black, as solid as its brightest channel elsewhere
 export interface Options extends TileOptions {
   // Particles that drift together, or swirls of them on orbits about a guide that wanders. Drifting where left
   // out
@@ -87,9 +89,10 @@ export const tile = (options: Options = {}): TileSpec => {
   return {
     loop,
     moves: true,
+    ...(options.under === undefined ? { light: true as const } : {}),
     draw(context, size, tick, given) {
       toReference(context, size)
-      const under = options.under === undefined ? undefined : colourOf(given, options.under)
+      const under = options.under === undefined ? '#000000' : colourOf(given, options.under)
       if (given !== palette) {
         palette = given
         colours = (options.colours ?? own).map((name) => colourOf(given, name))

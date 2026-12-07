@@ -17,6 +17,8 @@ import type { Colours, TileOptions, TileSpec } from '../tile.ts'
 // step under way is drawn from where it began as far as it has reached, a saturated line with a glow, and the
 // tile fades a share a step, so a path's tail has faded out inside the loop
 
+// With no ground it fades its trails on black, where a trail fades out exactly, and its tile says it is light: the
+// stage lays it clear where it is black, as solid as its brightest channel elsewhere
 export interface Options extends TileOptions {
   // How many walkers the tile holds
   readonly walkers?: number
@@ -87,9 +89,10 @@ export const tile = (options: Options = {}): TileSpec => {
   return {
     loop,
     moves: true,
+    ...(options.under === undefined ? { light: true as const } : {}),
     draw(context, size, tick, given) {
       const scale = toReference(context, size)
-      const under = options.under === undefined ? undefined : colourOf(given, options.under)
+      const under = options.under === undefined ? '#000000' : colourOf(given, options.under)
       if (given !== palette) {
         palette = given
         colours = (options.colours ?? own).map((name) => colourOf(given, name))

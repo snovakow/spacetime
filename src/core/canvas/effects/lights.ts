@@ -14,6 +14,9 @@ import type { Colours, TileOptions, TileSpec } from '../tile.ts'
 // far discs, and a blur is not every browser's, so here the gradient itself is soft. Liquid lights pulse in
 // turn round one beat, each at its own place in it, and leave a short tail
 
+// Liquid lights leave a trail: with no ground they fade it on black, where a trail fades out exactly, and the tile
+// says it is light, which the stage lays clear where it is black. Discs leave none, and a tile of them with no
+// ground is clear wherever no disc lies
 export interface Options extends TileOptions {
   // Discs with a soft edge that wander, or lights that pulse and leave a short tail. Discs where left out
   readonly kind?: 'discs' | 'liquid'
@@ -71,6 +74,7 @@ export const tile = (options: Options = {}): TileSpec => {
   return {
     loop,
     moves: true,
+    ...(liquid && options.under === undefined ? { light: true as const } : {}),
     draw(context, size, tick, given) {
       const scale = toReference(context, size)
       const under = options.under === undefined ? undefined : colourOf(given, options.under)
@@ -84,7 +88,7 @@ export const tile = (options: Options = {}): TileSpec => {
           return gradient
         })
       }
-      if (liquid) fade(context, tail, under)
+      if (liquid) fade(context, tail, under ?? '#000000')
       else ground(context, under)
       context.globalCompositeOperation = 'lighter'
       for (let light = 0; light < count; light++) {

@@ -1,6 +1,6 @@
 import { CanvasTexture, DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three/webgpu'
 import type { Texture } from 'three/webgpu'
-import { float, floor, fract, int, mix, mod, texture, uv as surface, vec2, vec4 } from 'three/tsl'
+import { float, floor, fract, int, max, mix, mod, texture, uv as surface, vec2, vec4 } from 'three/tsl'
 import type { Node } from 'three/webgpu'
 import { bake, columnSize } from '../canvas/bake.ts'
 import type { Readable } from '../canvas/bake.ts'
@@ -48,6 +48,8 @@ interface Made {
   readonly live: { readonly tile: DrawnTile; readonly texture: CanvasTexture<OffscreenCanvas> } | null
   readonly loop: number
   readonly baked: boolean
+  // Drawn as light on black, and laid clear where it is black
+  readonly light: boolean
   // Its seam and loop, where they were measured, else -1
   readonly seam: number
   readonly loopDifference: number
@@ -96,13 +98,13 @@ export const createTiles = (stage: StageContext, taken: Taken, palette: Palette,
   const refuse = (name: string, why: string): Made => {
     stage.events.failed(`tiles.${name}`, new Error(why))
     plain.push(`tiles.${name}`)
-    return { texture: null, live: null, loop: 0, baked: false, seam: -1, loopDifference: -1 }
+    return { texture: null, live: null, loop: 0, baked: false, light: false, seam: -1, loopDifference: -1 }
   }
 
   const make = (name: string): Made => {
     if (taken.options.without === `tiles.${name}`) {
       plain.push(`tiles.${name}`)
-      return { texture: null, live: null, loop: 0, baked: false, seam: -1, loopDifference: -1 }
+      return { texture: null, live: null, loop: 0, baked: false, light: false, seam: -1, loopDifference: -1 }
     }
     const spec = specs[name]
     if (!spec) return refuse(name, `The look names no tile '${name}'.`)
@@ -141,7 +143,7 @@ export const createTiles = (stage: StageContext, taken: Taken, palette: Palette,
       array.onUpdate = () => {
         uploaded.add(array)
       }
-      return { texture: array, live: null, loop: baked.loop, baked: true, seam: taken.options.measure ? baked.seam : -1, loopDifference: taken.options.measure ? baked.loopDifference : -1 }
+      return { texture: array, live: null, loop: baked.loop, baked: true, light: spec.light === true, seam: taken.options.measure ? baked.seam : -1, loopDifference: taken.options.measure ? baked.loopDifference : -1 }
     }
 
     const { canvas, context } = canvasOf(size, false)
@@ -159,6 +161,7 @@ export const createTiles = (stage: StageContext, taken: Taken, palette: Palette,
       live: moves ? { tile, texture: live } : null,
       loop: tile.loop,
       baked: false,
+      light: spec.light === true,
       seam: measures ? measures.seam : -1,
       loopDifference: measures ? measures.loop : -1,
     }
@@ -186,7 +189,10 @@ export const createTiles = (stage: StageContext, taken: Taken, palette: Palette,
         const second = mod(first.add(1), frames)
         read = mix(texture(tile.texture, place).depth(int(first)), texture(tile.texture, place).depth(int(second)), fract(instant))
       }
-      return read
+      if (!tile.light) return read
+      // Light on black, laid clear: as solid as its brightest channel, its colour over that, nought where black
+      const solid = max(read.r, max(read.g, read.b))
+      return vec4(read.rgb.div(max(solid, 1e-4)), solid)
     },
     step(tick) {
       if (uploaded.size > 0) {

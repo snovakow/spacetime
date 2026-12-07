@@ -14,6 +14,8 @@ import type { Colours, TileOptions, TileSpec } from '../tile.ts'
 // number of times a loop, and the tile fades a share a step, so a ribbon leaves a trail that has faded out
 // inside it
 
+// With no ground it fades its trails on black, where a trail fades out exactly, and its tile says it is light: the
+// stage lays it clear where it is black, as solid as its brightest channel elsewhere
 export interface Options extends TileOptions {
   // How many ribbons cross the tile, and how many strands each has
   readonly count?: number
@@ -56,9 +58,10 @@ export const tile = (options: Options = {}): TileSpec => {
   return {
     loop,
     moves: true,
+    ...(options.under === undefined ? { light: true as const } : {}),
     draw(context, size, tick, given) {
       toReference(context, size)
-      const under = options.under === undefined ? undefined : colourOf(given, options.under)
+      const under = options.under === undefined ? '#000000' : colourOf(given, options.under)
       // A ribbon's stroke, made once a palette: its colour to the next and back again across the tile
       if (given !== palette) {
         palette = given
