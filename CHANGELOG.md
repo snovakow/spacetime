@@ -2,6 +2,10 @@
 
 Version Release Notes
 
+## 0.3.1 - 2026-12-06
+
+- Backend improvements
+
 ## 0.3.0 - 2026-12-06
 
 - Level card: name, one line on the level, and the stars and best count won so far
