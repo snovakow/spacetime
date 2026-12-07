@@ -6,13 +6,16 @@ import type { Palette } from './look.ts'
 import type { Quality } from './quality.ts'
 import type { DrawCounts } from './stage.ts'
 
-// A look's tiles as textures. This is the first form of what a part asks of them, and it is settled with the rest
-// of the kit. Until they are built every tile is clear
+// A look's tiles as textures. This file holds what a part asks of them. Until they are built every tile is clear
 
 export interface Tiles {
-  // A tile's picture, by its name in the look, read at a place across it or at the surface's own where none is
-  // given. It is the same call whether the tile is drawn live or played from a baked loop, and the tile is made
-  // the first time a part asks for it
+  // A tile's picture, by its name among the tiles of the look and of the variant drawn, read at a place across
+  // it or at the surface's own where none is given; a place past the tile's edge reads the tile again, since it
+  // repeats. It is the same call whether the tile is drawn live or played from a baked loop. A tile is made the
+  // first time a part asks for it, so one that no part asks for costs nothing, and a look's limits bind what is
+  // made: a moving tile asked for past the two a look may have, or one that would take the look's tiles past
+  // the bytes its tier allows, is refused, and the stage says so. A tile that is refused, that the look does
+  // not name or that the address asks to be left out is clear
   node(name: string, uv?: Node<'vec2'>): Node<'vec4'>
 }
 

@@ -1,8 +1,8 @@
 // Not built yet.
 
 // A tile is a square canvas that repeats without a seam and loops without a jump, laid across a look's large
-// surfaces: one canvas then moves a whole floor. This file holds what a tile is; drawing one for a tick comes
-// with the rest of the canvas kit
+// surfaces: one canvas then moves a whole floor. This file holds what a tile is, and what a look says of one.
+// Drawing one for a tick comes with the rest of the canvas kit; until then no tile is drawn
 
 // Named colours, each as CSS writes one. A look's palette is one of these
 export type Colours = Readonly<Record<string, string>>
@@ -63,13 +63,32 @@ export interface TileSpec {
   // Its loop, in ticks: 256 unless it asks for longer. A tile drawn for a tick and for that tick a loop later is
   // the same picture
   readonly loop?: 256 | 512 | 1024
-  // Whether it moves. One that does not is drawn once, for tick 0
+  // Whether it moves. One that does not is drawn once, for tick 0, and is none of the two a look may have moving
   readonly moves: boolean
-  // Draws the tile for a tick, on a square canvas this many pixels a side. It is asked in step order, every two
-  // ticks from 0 up to its loop and round again, and for one whole loop before it is first shown, baked or
-  // measured, so a trail it leaves has faded in by then. It keeps five rules: what it draws past an edge it
-  // draws again in from the opposite edge; it draws for the tick it is handed, and never for a count of its own;
-  // every turning rate is a whole number of turns a loop, and every drift a whole number of tile widths; what it
-  // scatters comes from a hash of an index; and a trail fades out inside the loop
+  // The one tick it is drawn for where motion is stilled, and held at: a tile that flashes names one, and one
+  // that leaves this out moves there as it does anywhere
+  readonly still?: number
+  // Draws the tile for a tick, on a square canvas this many pixels a side, in the look's colours. The tick is
+  // even, from 0 up to its loop. It is asked in step order, every two ticks from 0 up to its loop and round
+  // again, and for one whole loop before it is first shown, baked or measured, so a trail it leaves has faded in
+  // by then; the canvas is its own from one step to the next, and is clear before the first. It keeps five
+  // rules: what it draws past an edge it draws again in from the opposite edge; it draws for the tick it is
+  // handed, and never for a count of its own; every turning rate is a whole number of turns a loop, and every
+  // drift a whole number of tile widths; what it scatters comes from a hash of an index; and a trail fades out
+  // inside the loop
   draw(context: Canvas2D, size: number, tick: number, palette: Colours): void
+}
+
+// What every technique of the kit may be asked, whatever it draws. A technique is a tile ready made: a look
+// calls one for a TileSpec, and never edits one
+export interface TileOptions {
+  readonly loop?: 256 | 512 | 1024
+  // The colours it draws in, each by its name in the look's palette or as CSS writes one. The technique's own
+  // where left out
+  readonly colours?: readonly string[]
+  // What lies under the drawing, by its name in the palette or as CSS writes one. Left out, the tile is clear
+  // wherever nothing is drawn, and is laid over whatever stands behind it
+  readonly under?: string
+  // Sets two tiles of one technique apart: what each scatters is hashed with it
+  readonly seed?: number
 }

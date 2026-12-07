@@ -24,7 +24,7 @@ import type { Tiles } from './tiles.ts'
 // takes down again
 
 // The types of everything a look names, passed on from here so that one line carries them all to a look
-export type { Canvas2D, Colours, Gradient, TileSpec } from '../canvas/tile.ts'
+export type { Canvas2D, Colours, Gradient, TileOptions, TileSpec } from '../canvas/tile.ts'
 export type { CrowdShape, CrowdSkin, InstanceNodes } from './crowd/skin.ts'
 export type { FlashAsk } from './flash.ts'
 export type { Bone, Clip, Figure, Key } from './kit/figure.ts'
@@ -141,11 +141,15 @@ export interface Drawing {
 // One piece of a look's scene, as a recipe
 export type Part = (context: LookContext) => Drawing
 
-// One of the two or three forms of a look that are there to be compared. It lays its own over the look's
+// One of the two or three forms of a look that are there to be compared. It lays its own over the look's: its
+// colours and its tiles by their names, and its light and its recipe each in place of the look's whole
 export interface Variant {
   readonly id: string
   readonly palette?: Partial<Palette>
   readonly light?: Part
+  // Its own tiles, by name: one under a name the look also gives is drawn in place of the look's, wherever a
+  // part asks for that name. The look's limits hold of the tiles drawn in each variant, not of all it names
+  readonly tiles?: Readonly<Record<string, TileSpec>>
   readonly pipeline?: PipelineRecipe
 }
 
@@ -182,7 +186,7 @@ export interface Look {
   readonly scenery?: Part
   readonly air?: Part
   readonly finale?: Part
-  // Its tiles, by name. Two that move at the most
+  // Its tiles, by name. Of those a part asks for, two that move at the most
   readonly tiles?: Readonly<Record<string, TileSpec>>
   // What it draws over the whole picture, as named nodes in order
   readonly pipeline?: PipelineRecipe
