@@ -36,6 +36,8 @@ To play it on an iPhone, run `node checks/secure.mjs` on a Mac instead. It start
 
 The scene draws with WebGPU where the browser has it, and with WebGL 2 elsewhere. Adding `?webgl` to the address draws with WebGL 2 anyway, to compare the two. The browser's console says which of the two is drawing.
 
+The page draws at one of three quality tiers, Phone, Mid and Full, each with more detail than the one before. It guesses a tier from the device and corrects it by how fast frames come, stepping down a tier in play rather than slowing; the console says each step. The Quality setting holds a tier, and so does `?tier=phone`, `?tier=mid` or `?tier=full` in the address.
+
 Adding `?debug` opens the debug view: a frame meter, and a leva panel whose switch adds an orbit camera to look at the game from anywhere. The address takes other flags too, which let the checks play the page with no one at the controls; `src/core/shell/flags.ts` lists them.
 
 `npm run lint` and `npm run typecheck` check the code, and `npm test` runs its tests on Node's own test runner. The live checks in `checks/` go further: they play the page in headless Chrome on both backends, and hold what it shows to the same rules run in Node. They need Chrome installed on macOS and a server of the page, and each file's opening comment says how to run it. `npm run build` makes a static site in `dist/`. It uses relative paths, so it works from any folder you copy it to, and `npm run preview` serves it locally.

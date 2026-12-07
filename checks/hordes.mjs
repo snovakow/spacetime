@@ -561,33 +561,56 @@ try {
   }
 
   if (parts.has('holds')) {
-    // The two ticks the level's test names, each plain and as the phone's stand-in has it. At the first, the
-    // instances drawn are the bodies the rules hold; at the second, no band's near part passes its cap. Each
+    // The two ticks the level's test names, each plain and as the phone's stand-in has it. Each load is read by
+    // the tier it draws at. The units and the shots drawn are those the rules hold, and so are the bodies of
+    // every skin that holds no more than the tier's instances. A skin that holds more draws fewer: at most the
+    // tier's instances, and more than half of that, since its far band then draws one row of every few and the
+    // few are no more than fit them. No band's near part passes the cap the tier sets for it. Each
     // load names its own worst frame, by the tick it drew and what the rules queued there. The stand-in is then
     // read: a mean is the larger of the throttled read-out and four times the plain read-out of a busy load, one
     // that burns a few milliseconds at the start of every frame so that its thread never idles, since an idle
     // page runs a short span a half to a third as fast as the same work back to back. The busy load names the
     // phone's tier, as the throttled one does, and its frame is taken less what it burned. The worst frame is
     // the throttled load's. The plain loads above, which idle, are read against no line
-    const cap = qualityOf('full').bands.nearCap
     const burn = 8
+    // The bodies the rules hold at a tick for each skin that draws them: one skin for each of the cast, and its
+    // second for those of them marked
+    const skinsAt = (tick) => {
+      const run = createRun(level, { ...startOf(game, level, emptyProgress), seed: 1, pilot: true })
+      while (run.tick < tick && !run.result) run.advance(tickLength, { steer: 0, pace: 0 })
+      const bodies = run.world.bodies
+      const held = new Map()
+      for (let body = 0; body < bodies.count; body++) {
+        const skin = `${bodies.type[body]}${bodies.state[body * 4 + 2] !== 0 ? ', marked' : ''}`
+        held.set(skin, (held.get(skin) ?? 0) + 1)
+      }
+      return [...held.values()].sort((one, other) => other - one)
+    }
     const page = await chrome.page()
     for (const [backend, flag] of backends) {
       for (const [tick, what] of [[full, 'the mass first draws 1,500 units, the horde standing'], [nearest, 'the horde stands nearest the mass']]) {
         const expected = heldAt(tick)
+        const skins = skinsAt(tick)
         for (const rate of [1, 4]) {
           const one = await visit(page, `${at(tick)}${flag}${rate > 1 ? '&tier=phone' : ''}`, { name: rate === 1 ? `hold-${tick}-${backend}` : undefined, rate, record: true })
           const read = one.read
+          const tier = qualityOf(read.tier)
+          const cap = tier.bands.nearCap
+          const most = tier.instances
+          // The fewest and the most bodies the tier draws of those the rules hold: the two are the rules' own
+          // count wherever no skin holds more than the tier's instances
+          const least = sum(skins.map((held) => (held > most ? Math.floor(most / 2) + 1 : held)))
+          const top = sum(skins.map((held) => Math.min(held, most)))
           const frames = framesOf(one.spans, tick)
           const worst = longest(frames, 3)
           values[`hold-${tick}-${backend}-${rate}`] = { ...read, worstFrames: worst, framesOver8: frames.filter((frame) => frame.took > 8).length }
           const drawn = Object.fromEntries(Object.entries(read.instances).map(([crowd, bands]) => [crowd, sum(bands)]))
-          const matches = read.backend === backend && read.tick === expected.tick && read.count === expected.count && drawn.units === expected.units && drawn.bodies === expected.bodies && drawn.shots === expected.shots
+          const matches = read.backend === backend && read.tick === expected.tick && read.count === expected.count && drawn.units === expected.units && drawn.bodies >= least && drawn.bodies <= top && drawn.shots === expected.shots
           const capped = Object.values(read.instances).every((bands) => bands[0] <= cap)
           row(
             `tick ${tick}, where ${what}${rate > 1 ? ', CPU throttled 4 times' : ''}`,
             backend,
-            `count ${read.count}; data-instances ${JSON.stringify(read.instances)}, in all ${JSON.stringify(drawn)} against the rules' ${JSON.stringify({ units: expected.units, bodies: expected.bodies, shots: expected.shots })}; the near band at most ${Math.max(...Object.values(read.instances).map((bands) => bands[0]))} of a cap of ${cap}; triangles of the three crowds, counted from those instances and each plain shape (a unit ${shape.units}, a body ${shape.bodies}, a shot ${shape.shots}, a card ${card}; bodies of the other shape ${expected.marked}): ${triangles(read.instances)}, and ${unbanded(read.instances)} with no bands; data-step-ms ${JSON.stringify(read.stepMs)}, data-frame-ms ${JSON.stringify(read.frameMs)} (mean, worst, over the run to the hold); the longest frames, each callback timed from outside the game: ${worst.map(said).join(', ')}; the rules' cues within three ticks of the longest: ${cuesNear(expected.cues, worst[0].tick)}; frames over 8 ms: ${frames.filter((frame) => frame.took > 8).length} of ${frames.length}; draws ${JSON.stringify(read.draws)}${one.log.length > 0 ? `; logged: ${one.log.join(' / ')}` : ''}`,
+            `count ${read.count}; data-instances ${JSON.stringify(read.instances)}, in all ${JSON.stringify(drawn)} against the rules' ${JSON.stringify({ units: expected.units, bodies: expected.bodies, shots: expected.shots })}${Number.isFinite(most) ? `, whose bodies stand ${skins.join(', ')} to a skin, of which the ${read.tier} tier draws at most ${most} a skin and more than half of that where a skin holds more: from ${least} to ${top} bodies` : ''}; the near band at most ${Math.max(...Object.values(read.instances).map((bands) => bands[0]))} of a cap of ${cap}; triangles of the three crowds, counted from those instances and each plain shape (a unit ${shape.units}, a body ${shape.bodies}, a shot ${shape.shots}, a card ${card}; bodies of the other shape ${expected.marked}): ${triangles(read.instances)}, and ${unbanded(read.instances)} with no bands; data-step-ms ${JSON.stringify(read.stepMs)}, data-frame-ms ${JSON.stringify(read.frameMs)} (mean, worst, over the run to the hold); the longest frames, each callback timed from outside the game: ${worst.map(said).join(', ')}; the rules' cues within three ticks of the longest: ${cuesNear(expected.cues, worst[0].tick)}; frames over 8 ms: ${frames.filter((frame) => frame.took > 8).length} of ${frames.length}; draws ${JSON.stringify(read.draws)}${one.log.length > 0 ? `; logged: ${one.log.join(' / ')}` : ''}`,
             matches && capped && one.log.length === 0,
           )
         }
