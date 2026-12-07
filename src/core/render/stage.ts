@@ -195,6 +195,9 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
   let shape: StripShape = strips.flat.shape({ kind: 'flat' }, noStrip, strips.flat.tuning)
   let tiles: LaidTiles | null = null
   let rule: FlashRule = createFlashRule(false)
+  // The run and the motion setting the rule in hand was made for
+  let ruleRun: Run | null = null
+  let ruleStill = false
   let look: LookContext | null = null
   // The run's cues are read on from here
   let heard = 0
@@ -274,7 +277,13 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
 
     const quality = qualityOf(options.tier)
     const palette = paletteOf(taken.look, taken.variant)
-    rule = createFlashRule(options.reduceMotion)
+    // The flash rule is kept while the run and the motion setting are the same, so that what is taken up in
+    // play, a tier or a look, forgets no flash: one still fading goes on fading, and the next waits its turn
+    if (run !== ruleRun || options.reduceMotion !== ruleStill) {
+      ruleRun = run
+      ruleStill = options.reduceMotion
+      rule = createFlashRule(ruleStill)
+    }
     const laid = createTiles(context, taken, palette, quality)
     tiles = laid
     look = {

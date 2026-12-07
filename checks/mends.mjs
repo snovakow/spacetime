@@ -75,13 +75,21 @@ function nodeStage() {
     info: { render: { drawCalls: 0 }, memory: { geometries: 0, textures: 0, texturesSize: 0 } },
     getRenderTarget: () => null,
     setRenderTarget() {},
+    getMRT: () => null,
+    setMRT() {},
+    samples: 0,
+    xr: { enabled: false },
+    toneMapping: 0,
+    outputColorSpace: 'srgb',
     getClearColor: (colour) => colour,
     getClearAlpha: () => 1,
     setClearColor() {},
     getSize: (size) => size.set(1280, 720),
+    getDrawingBufferSize: (size) => size.set(1280, 720),
     compileAsync: () => Promise.resolve(),
+    // The scene is drawn as the stage's pipeline presents the picture, which hands the renderer its own quad
     render(drawn) {
-      if (drawn !== scene) return
+      if (drawn !== scene && !(drawn.isQuadMesh && drawn.name === 'Render Pipeline')) return
       state.renders++
       const buffer = find()
       if (!buffer) return
@@ -119,13 +127,17 @@ function nodeStage() {
 
 // A CPU profile's samples, each with the page's time it was taken at, the milliseconds it stands for, the
 // function that was running and whether that function or one that called it builds a shader: three's build and
-// generate, a pipeline made or a program asked whether it linked, and the sprite's own picture. The profile's
-// clock is set against the page's by a few milliseconds of work in a function of a known name
+// generate, a pipeline made or a program linked or asked whether it linked, and the sprite's own picture. A
+// pipeline's making is read by the browser's own call, a frame that has no script. Three's method of the same
+// name only calls it, and is no sign of one: where the engine has inlined that method into a draw, a sample of
+// the draw can be put on a line of it that the draw never runs. The profile's clock is set against the page's by
+// a few milliseconds of work in a function of a known name
 const marker = '(() => { const at = performance.now(); (function mendsMark() { const until = performance.now() + 5; let spun = 0; while (performance.now() < until) spun++; return spun })(); return at })()'
 const builds = (frame) => {
   const name = frame.functionName
   const three = /three/.test(frame.url)
-  return (three && (name === 'build' || name === 'buildAsync' || name === 'generate')) || name === 'createRenderPipeline' || name === 'createRenderPipelineAsync' || name === 'getProgramParameter' || name === 'createImpostor'
+  const browser = frame.url === ''
+  return (three && (name === 'build' || name === 'buildAsync' || name === 'generate')) || (browser && (name === 'createRenderPipeline' || name === 'createRenderPipelineAsync' || name === 'linkProgram' || name === 'getProgramParameter')) || name === 'createImpostor'
 }
 function samplesOf(profile, markAt) {
   const nodes = new Map(profile.nodes.map((node) => [node.id, node]))
