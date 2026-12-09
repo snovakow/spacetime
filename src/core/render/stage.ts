@@ -33,7 +33,8 @@ import { shadows } from './shadows.ts'
 import { sparks } from './sparks.ts'
 import type { StripShape } from './strip/shape.ts'
 import { tableau } from './tableau.ts'
-import { createTiles } from './tiles.ts'
+import { keeps } from './keep.ts'
+import { createTiles, tilesFor } from './tiles.ts'
 import type { LaidTiles } from './tiles.ts'
 
 // The stage draws the picture. It is made for a renderer, a scene and a camera, is handed the run, a sequence, a
@@ -250,8 +251,8 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
     if (ask) rule.ask(ask, tick)
   }
 
-  // Takes up what was handed: the strip's shape, the tiles and the look's context are made anew, and every
-  // drawer builds what it draws
+  // Takes up what was handed: the strip's shape and the look's context are made anew, the look's tiles where they
+  // no longer serve, and every drawer builds what it draws
   function take(): void {
     handed = false
     fresh = true
@@ -267,7 +268,6 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
     const run = taken.run
     const level = run ? run.level : null
 
-    tiles?.dispose()
     shape.dispose()
     // A stand is drawn flat whatever its look names, and so is a look that names a kind of strip not built yet
     const named = level?.play.stand ? undefined : taken.look?.strip
@@ -284,7 +284,12 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
       ruleStill = options.reduceMotion
       rule = createFlashRule(ruleStill)
     }
-    const laid = createTiles(context, taken, palette, quality)
+    // The tiles laid are kept in the same way while what their making reads stands, so that a retry, or a new run in
+    // the same look, makes none of them: none is baked or warmed again. Their mode and sizes are settled at a
+    // level's start, a run taken up before it has moved or no run, so that a tier that changes in play leaves them
+    // as they were made until the next run begins. A set made again is made at the tier in hand
+    const kept = tiles
+    const laid = kept && keeps(kept.made, tilesFor(taken, quality), run) ? kept : createTiles(context, taken, palette, quality)
     tiles = laid
     look = {
       renderer,
@@ -305,6 +310,8 @@ export function createStage(renderer: WebGPURenderer, scene: Scene, camera: Came
     }
     fill(true)
     for (let place = 0; place < list.length; place++) list[place].take(taken)
+    // A set made again lets the last one go only now, once every drawer has taken down what read it
+    if (kept && kept !== laid) kept.dispose()
   }
 
   // Makes one thing of the scene something a build reaches, and notes how it was. A light is left as it is,

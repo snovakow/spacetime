@@ -766,33 +766,36 @@ try {
       }
       values.bake.push({ rate, baked, retries })
       row(`the bake of each variant's two loops, CPU ${rate === 1 ? 'plain' : 'throttled 4 times'}`, 'canvas', Object.entries(baked).map(([variant, [sky, floor]]) => `${variant} ${round(sky, 1)} and ${round(floor, 1)} ms`).join('; '), null)
-      // Plain, the run must move inside a second of a retry's press; throttled it is read against that second and
-      // reported, since the stage bakes the loops again at each take
-      row(`a retry at the phone tier, CPU ${rate === 1 ? 'plain' : 'throttled 4 times'}`, 'webgpu', Object.entries(retries).map(([variant, one]) => `${variant}: play ${round(one.playing, 1)} ms after the press, the run moving ${round(one.moving, 1)} ms after it${one.moving < 1000 ? '' : ', past the second'}, long tasks ${JSON.stringify(one.long)}`).join('; '), rate === 1 ? Object.values(retries).every((one) => one.moving < 1000) : null)
+      // Plain and throttled, the run must move inside a second of a retry's press: the stage keeps the loops it baked
+      // across the take, so a retry bakes nothing
+      row(`a retry at the phone tier, CPU ${rate === 1 ? 'plain' : 'throttled 4 times'}`, 'webgpu', Object.entries(retries).map(([variant, one]) => `${variant}: play ${round(one.playing, 1)} ms after the press, the run moving ${round(one.moving, 1)} ms after it${one.moving < 1000 ? '' : ', past the second'}, long tasks ${JSON.stringify(one.long)}`).join('; '), Object.values(retries).every((one) => one.moving < 1000))
     }
     await page.throttle(1)
   }
 
   if (parts.has('step')) {
-    // With a load forced and no tier named, the governor steps down to the phone tier in play: the frame that
-    // takes the step, its work less the load burnt, with each moving tile in turn left out
+    // With a load forced and no tier named, the governor steps down to mid and then to the phone tier in play: the
+    // frame that takes each step, the first begun once the store holds the tier, its work less the load burnt, with
+    // each moving tile in turn left out. The tiles are kept across both steps as they were made, at the full tier
     values.step = []
     for (const alone of ['', 'tiles.sky', 'tiles.floor']) {
       const page = tabs[0]
       await page.goto(address(`load=26&at=30${alone ? `&without=${alone}` : ''}`), settled, 120000)
       const changes = await page.evaluate('window.kept.changes')
       const spans = await page.evaluate('Array.from(window.spans.subarray(0, 3 * window.spanCount))')
-      const toPhone = changes.find(([, name, value]) => name === 'data-tier' && value === 'phone')
-      let step = null
-      let longest = { took: 0, at: 0 }
-      for (let place = 0; place < spans.length; place += 3) {
-        const frame = { at: spans[place], took: spans[place + 2] - 26 }
-        if (frame.took > longest.took) longest = frame
-        if (toPhone && !step && spans[place] + spans[place + 2] >= toPhone[0] - 1) step = frame
-      }
+      // Three's own animation loop asks for every frame too, with nothing to do in it: the page's frames are those
+      // that burnt the load
+      const frames = []
+      for (let place = 0; place < spans.length; place += 3) if (spans[place + 2] >= 25.5) frames.push({ at: spans[place + 1], took: spans[place + 2] - 26 })
+      const longest = frames.reduce((most, one) => (one.took > most.took ? one : most), { took: 0, at: 0 })
+      const steps = ['mid', 'phone'].map((tier) => {
+        const change = changes.find(([, name, value]) => name === 'data-tier' && value === tier)
+        return { tier, frame: (change && frames.find((one) => one.at >= change[0])) ?? null }
+      })
       const tiers = changes.filter(([, name]) => name === 'data-tier').map(([when, , value]) => `${value} at ${round(when / 1000, 2)} s`)
-      values.step.push({ alone, tiers, step, longest })
-      row(`?load=26 and no ?tier=${alone ? `, ${alone} left out` : ''}: the frame that steps down to the phone tier`, 'webgpu', `the tier ${tiers.join(', ')}; that frame's work less the burn ${step ? round(step.took, 1) : '?'} ms; the run's longest ${round(longest.took, 1)} ms${step && longest.at === step.at ? ', the same frame' : ''}`, null)
+      const longestIs = steps.find((one) => one.frame && one.frame.at === longest.at)
+      values.step.push({ alone, tiers, steps, longest })
+      row(`?load=26 and no ?tier=${alone ? `, ${alone} left out` : ''}: the frames that step down to mid and to the phone tier`, 'webgpu', `the tier ${tiers.join(', ')}; ${steps.map((one) => `the step to ${one.tier} ${one.frame ? `${round(one.frame.took, 1)} ms` : '?'}`).join(', ')}, each its work less the burn; the run's longest ${round(longest.took, 1)} ms at ${round(longest.at / 1000, 2)} s${longestIs ? `, the step to ${longestIs.tier}` : ''}`, null)
     }
   }
 

@@ -11,6 +11,8 @@ import { difference, seam } from '../canvas/measure.ts'
 import { drawTile } from '../canvas/tile.ts'
 import type { DrawnTile, TileSpec } from '../canvas/tile.ts'
 import type { StageContext, Taken } from './drawer.ts'
+import { madeFor } from './keep.ts'
+import type { TilesMadeFor } from './keep.ts'
 import type { Palette } from './look.ts'
 import { variantOf } from './looks/plain.ts'
 import type { Quality } from './quality.ts'
@@ -34,6 +36,8 @@ export interface Tiles {
 
 // The tiles of the look in hand, as the stage holds them
 export interface LaidTiles extends Tiles {
+  // What they were made for, which the stage asks at each take whether they still serve
+  readonly made: TilesMadeFor
   // Draws each moving tile that is due at this tick, and sends the renderer what changed
   step(tick: number): void
   // Fills the seam and the loop, where they were measured
@@ -78,11 +82,17 @@ function measured(spec: TileSpec, size: number, palette: Palette, tick: number, 
   return { seam: seam(first, size), loop: difference(first, context.getImageData(0, 0, size, size).data) }
 }
 
+// What a making of the tiles of what was taken reads, at a tier's quality: the look, the variant of it drawn, the
+// options a tile reads and the tier's tiles
+export const tilesFor = (taken: Taken, quality: Quality): TilesMadeFor => madeFor(taken.look, variantOf(taken.look, taken.variant), taken.options, quality)
+
 // The tiles of what was taken, at a tier's quality, in the palette already laid for it. It is asked while the
-// look's context is being made, so it does not ask the stage's context for that
+// look's context is being made, so it does not ask the stage's context for that. What it reads of the options is
+// read now, as it was taken, since a tile is made when a part first asks for it and a set is kept across takes
 export const createTiles = (stage: StageContext, taken: Taken, palette: Palette, quality: Quality): LaidTiles => {
+  const madeWith = tilesFor(taken, quality)
   const specs: Readonly<Record<string, TileSpec>> = { ...taken.look?.tiles, ...variantOf(taken.look, taken.variant)?.tiles }
-  const still = taken.options.reduceMotion
+  const { reduceMotion: still, without, measure } = madeWith
   const made = new Map<string, Made>()
   // What the look's tiles hold on the GPU so far, and how many of them move
   const held: Held[] = []
@@ -102,7 +112,7 @@ export const createTiles = (stage: StageContext, taken: Taken, palette: Palette,
   }
 
   const make = (name: string): Made => {
-    if (taken.options.without === `tiles.${name}`) {
+    if (without === `tiles.${name}`) {
       plain.push(`tiles.${name}`)
       return { texture: null, live: null, loop: 0, baked: false, light: false, seam: -1, loopDifference: -1 }
     }
@@ -143,7 +153,7 @@ export const createTiles = (stage: StageContext, taken: Taken, palette: Palette,
       array.onUpdate = () => {
         uploaded.add(array)
       }
-      return { texture: array, live: null, loop: baked.loop, baked: true, light: spec.light === true, seam: taken.options.measure ? baked.seam : -1, loopDifference: taken.options.measure ? baked.loopDifference : -1 }
+      return { texture: array, live: null, loop: baked.loop, baked: true, light: spec.light === true, seam: measure ? baked.seam : -1, loopDifference: measure ? baked.loopDifference : -1 }
     }
 
     const { canvas, context } = canvasOf(size, false)
@@ -155,7 +165,7 @@ export const createTiles = (stage: StageContext, taken: Taken, palette: Palette,
     live.wrapT = RepeatWrapping
     live.minFilter = LinearMipmapLinearFilter
     live.generateMipmaps = true
-    const measures = taken.options.measure ? measured(spec, size, palette, tick, still) : null
+    const measures = measure ? measured(spec, size, palette, tick, still) : null
     return {
       texture: live,
       live: moves ? { tile, texture: live } : null,
@@ -168,6 +178,7 @@ export const createTiles = (stage: StageContext, taken: Taken, palette: Palette,
   }
 
   return {
+    made: madeWith,
     node(name, uv) {
       let tile = made.get(name)
       if (!tile) {
