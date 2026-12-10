@@ -2,6 +2,14 @@
 
 Version Release Notes
 
+## 0.5.0 - 2026-12-10
+
+- Greenwood as a conifer valley at dawn: forest and old giant trees on the hillside, mist and drifting ridges across the valley, low fog and shafts of sun over the road, and an army's camp at the valley's head
+- Hooded foresters for the crowd, firing burning arrows, against soldiers marching in step, sentries keeping watch, a horned horde and a giant captain
+- Gates framed in logs, palisades for walls, and log barricades and ropes that wear away as they are shot
+- Tree leaning further out over the road as its rope is shot away
+- Column of gold light around the crowd at critical mass
+
 ## 0.4.5 - 2026-12-10
 
 - Backend improvements
