@@ -2,6 +2,10 @@
 
 Version Release Notes
 
+## 0.4.5 - 2026-12-10
+
+- Backend improvements
+
 ## 0.4.4 - 2026-12-09
 
 - Backend improvements
