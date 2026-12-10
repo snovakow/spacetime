@@ -36,6 +36,7 @@ export const level = defineLevel({
   id: 'greenwood',
   name: 'Greenwood',
   line: 'Your fire clears the road. Grow, turn back, and outrun what wakes.',
+  look: 'greenwood',
   play: {
     speed: 10,
     strip: {
