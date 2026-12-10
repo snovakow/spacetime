@@ -1,5 +1,19 @@
 // Not built yet.
+import type { SpecOf } from '../rules/kind.ts'
+import type { beats } from './registry.ts'
 import type { Tableau } from './tableau.ts'
+
+// One beat of a step, by its id, with that beat's own data beside it
+export type Beat = SpecOf<typeof beats>
+
+// One step of a sequence: the beats that play through it, together, for its length. One type for a passage and an
+// ending. A step that spans powers of ten may be timed a power at a time, by ticksAPower times the powers its
+// beats span; one held waits for a press
+export interface Step {
+  readonly ticks?: number | 'hold'
+  readonly ticksAPower?: number
+  readonly beats: readonly Beat[]
+}
 
 // A sequence is what plays between levels or at an ending: steps in order, each a length in ticks and the beats
 // that play through it. It is pure and keeps the only time there is while it plays, so the stage and the page

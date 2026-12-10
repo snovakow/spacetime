@@ -1,5 +1,5 @@
-import type { DeepPartial } from '../rules/kind.ts'
-import type { Level, Specs } from '../rules/level.ts'
+import type { DeepPartial, SpecOf } from '../rules/kind.ts'
+import type { Level, Place, Specs } from '../rules/level.ts'
 import { isBuilt, validateLevel } from '../rules/level.ts'
 import { kinds as registered } from '../rules/registry.ts'
 import type { Kinds } from '../rules/registry.ts'
@@ -7,22 +7,59 @@ import type { RunOptions } from '../rules/run.ts'
 import type { Tuning } from '../rules/tuning.ts'
 import type { Journey } from './journey.ts'
 import type { Progress } from './progress.ts'
+import type { maps } from './registry.ts'
 
 // A game's manifest is the one file that declares the game: the core holds the engine, and a game is data, looks
-// and this. This is its first form: who the game is, its journeys, and its own numbers and words. Its axes, its
-// ideas with their maps, and how its sound follows a level's place come with the maps
+// and this. It names who the game is, the axes its levels are placed on, its ideas with the maps that show them,
+// its journeys, how its sound follows a level's place, and its own numbers and words
 
 export interface Manifest {
   // Small letters, digits and hyphens: its folder among the games, and the middle of its storage keys. No word
   // the core's own code uses
   readonly id: string
   readonly title: string
+  // A line under the title
+  readonly line?: string
+  // The axes every level is placed on, by id, in the order a card lists them
+  readonly axes?: Readonly<Record<string, Axis>>
+  // Each a group of one or two journeys with the map that shows them. A game with none is whole: its title leads
+  // to the card of its next open level
+  readonly ideas?: readonly Idea[]
   readonly journeys: readonly Journey[]
+  // How a level's place on an axis is heard, in its pitch and its tempo
+  readonly sound?: { readonly pitch?: Voiced; readonly tempo?: Voiced }
   // The game's own numbers, laid over the core's. A level's are laid over these
   readonly tuning?: DeepPartial<Tuning>
   // The game's own words, by id: a kind's name, or a word of the page's own
   readonly words?: Readonly<Record<string, string>>
 }
+
+// How far a power of ten on an axis shifts a voicing, by the axis's id
+export interface Voiced {
+  readonly axis: string
+  readonly perPower: number
+}
+
+// One coordinate every level of a game carries, and how it is said
+export interface Axis {
+  readonly name: string
+  // A value on the axis in words, by the scale's own wording or the game's
+  format(value: number): string
+  // Where its value stands after some seconds of a level's play, for an axis that moves while a level plays
+  during?(place: Place, secondsPlayed: number): number
+}
+
+// One of a game's ideas: one journey, or two tied on one map
+export interface Idea {
+  readonly id: string
+  readonly name: string
+  readonly line?: string
+  readonly journeys: readonly [string] | readonly [string, string]
+  readonly map?: MapSpec
+}
+
+// A map by its kind's id, with that kind's own parameters beside it
+export type MapSpec = SpecOf<typeof maps>
 
 // A game's file exports what this returns, so that a key the type does not hold is refused
 export function defineGame(manifest: Manifest): Manifest {
