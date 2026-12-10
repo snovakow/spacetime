@@ -2,6 +2,10 @@
 
 Version Release Notes
 
+## 0.5.1 - 2026-12-10
+
+- Backend improvements
+
 ## 0.5.0 - 2026-12-10
 
 - Greenwood as a conifer valley at dawn: forest and old giant trees on the hillside, mist and drifting ridges across the valley, low fog and shafts of sun over the road, and an army's camp at the valley's head
