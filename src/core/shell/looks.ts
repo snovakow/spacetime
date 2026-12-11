@@ -4,8 +4,8 @@ import type { Look } from '../render/look.ts'
 // A game's looks are loaders, one a look, so that a page carries only what it shows. A look is loaded when it is
 // first needed, as its level's card first opens or as a run of its level is made where the card is passed over,
 // and is kept from then on: a level opened or played again is drawn in its look at once. Until a look has come,
-// and where none does, its level is drawn plain. Loading a look as a passage into its level or an ending that
-// names it begins comes with the passages and the endings
+// and where none does, its level is drawn plain. A look is also loaded as a passage into its level, or an ending
+// that names it, begins: the sequence is given no time until that look has come and been drawn once
 
 // What a look's file exports: the look, and the sound palette of the file beside it
 export interface LookModule {

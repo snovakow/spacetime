@@ -1,5 +1,6 @@
 import type { Journey } from '../../game/journey.ts'
 import { writeProgress } from '../../game/progress.ts'
+import { passageBetween, play } from '../../game/sequence.ts'
 import type { SequencePlay } from '../../game/sequence.ts'
 import { follows } from '../../game/unlock.ts'
 import type { BuiltLevel, Level } from '../../rules/level.ts'
@@ -24,10 +25,12 @@ export interface TravelActions {
 }
 
 // The player of one of a journey's sequences: its passage between two of its levels, or, with no two levels, its
-// ending. mass is the count the sequence starts with. It gives null where the journey has no such sequence. The
-// player of sequences comes with the beats they are made of: until then there is none to make, so no passage and
-// no ending plays, and whatever one would lead to follows at once
-const playerOf: (journey: Journey, between: { readonly from: Level; readonly to: Level } | null, mass: number) => SequencePlay | null = () => null
+// ending. mass is the count the sequence starts with. It gives null where the journey has no such sequence, and
+// whatever one would lead to then follows at once
+const playerOf: (journey: Journey, between: { readonly from: Level; readonly to: Level } | null, mass: number) => SequencePlay | null = (journey, between, mass) => {
+  const steps = between ? passageBetween(journey, between.from, between.to) : (journey.ending?.steps ?? null)
+  return steps ? play(steps, { mass }) : null
+}
 
 // Who started the sequence in hand: Next on a result, the page's address, or the map
 type Starter = 'next' | 'address' | 'map'
