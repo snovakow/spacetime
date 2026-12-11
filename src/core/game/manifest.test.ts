@@ -7,7 +7,7 @@ import type { Kinds } from '../rules/registry.ts'
 import { kinds } from '../rules/registry.ts'
 import { createRun } from '../rules/run.ts'
 import { defineJourney } from './journey.ts'
-import type { Manifest } from './manifest.ts'
+import type { Idea, Manifest } from './manifest.ts'
 import { defineGame, shown, startOf, validateGame, voicing } from './manifest.ts'
 import type { Progress } from './progress.ts'
 import { emptyProgress } from './progress.ts'
@@ -28,6 +28,9 @@ const unbuilt: Kinds = { ...kinds, journeyRules: { ...kinds.journeyRules, pace: 
 
 // And with that rule made here: it carries a pace, and sets it as a level begins
 const paced: Kinds = { ...kinds, journeyRules: { ...kinds.journeyRules, pace: { built: true, tuning: {}, fresh: () => 1, parse: (saved) => (typeof saved === 'number' ? saved : 1), begin: (world, carried) => void (world.pace = typeof carried === 'number' ? carried : 1) } } }
+
+// Axes made here, said as plain numbers
+const axes = { size: { name: 'Size', format: String }, clock: { name: 'Clock', format: String }, date: { name: 'Date', format: String } }
 
 await test('a game and a journey are what their files hand over', () => {
   assert.equal(defineGame(game), game)
@@ -129,9 +132,116 @@ await test('a level is handed what the built level before it in its journey left
   assert.equal(paceOf(first, progress), 1)
 })
 
-await test('every level is voiced at 1 and 1 until a game says how its place is heard', () => {
+await test('every level is voiced at 1 and 1 until a game says how its place is heard, and then by its place', () => {
   for (const level of [first, locked, third, alone]) assert.deepEqual(voicing(game, level), { pitch: 1, tempo: 1 })
   assert.notEqual(voicing(game, first), voicing(game, first))
+
+  // A twelfth of an octave down for each power of ten of size, and a twenty-fourth down for each of the clock
+  const heard = defineGame({ ...game, axes, sound: { pitch: { axis: 'size', perPower: -1 / 12 }, tempo: { axis: 'clock', perPower: -1 / 24 } } })
+  const at = (place: Readonly<Record<string, number>>): Level => ({ id: 'placed', name: 'Placed', place })
+  const close = (got: { pitch: number; tempo: number }, pitch: number, tempo: number): void => {
+    assert.ok(Math.abs(got.pitch - pitch) < 1e-12 && Math.abs(got.tempo - tempo) < 1e-12, JSON.stringify(got))
+  }
+  close(voicing(heard, at({ size: 1, clock: 1 })), 1, 1)
+  close(voicing(heard, at({ size: 1e-12, clock: 1e12 })), 2, 2 ** -0.5)
+  close(voicing(heard, at({ size: 1e12, clock: 1e-12 })), 0.5, 2 ** 0.5)
+  // An axis the place does not stand on, and a value no power of ten reaches, are heard at 1
+  close(voicing(heard, at({ clock: 1e-24 })), 1, 2)
+  close(voicing(heard, at({ size: -5, clock: 0 })), 1, 1)
+  close(voicing(heard, { id: 'nowhere', name: 'Nowhere' }), 1, 1)
+})
+
+await test("every fault of a game's axes, ideas, maps, journeys and sound is said in words", () => {
+  const faultsOf = (manifest: Manifest, lookIds?: readonly string[]): readonly string[] => validateGame(manifest, lookIds, unbuilt)
+  const ending = { name: 'The end', opensAfter: 'third', skip: 'always', steps: [{ ticks: 60, beats: [{ kind: 'one' }] }] } as const
+  const whole = defineJourney({
+    ...out,
+    levels: [{ ...first, place: { clock: 1 } }, locked, third],
+    along: 'clock',
+    span: { from: 1e-3, to: 1e6, home: 1 },
+    levelSpan: 50,
+    rungs: [{ id: 'near', name: 'Near', from: 1e-3, to: 1e3 }],
+    marks: [{ id: 'beat', name: 'Beat', at: 1, source: 'A second' }],
+    stretches: [{ name: 'Body', from: 0.01, to: 1e3, fromSource: 'Made here' }],
+    passage: { along: 'clock', steps: [{ beats: [{ kind: 'regear' }] }] },
+    dials: { clock: 'clock', marks: ['beat'] },
+    ending,
+  })
+  const ideal = defineGame({ ...game, axes, journeys: [whole, back], ideas: [{ id: 'scale', name: 'Scale', journeys: ['out'], map: { kind: 'ladders' } }], sound: { pitch: { axis: 'size', perPower: -1 / 12 } } })
+  assert.deepEqual(faultsOf(ideal), [])
+  assert.deepEqual(faultsOf(ideal, []), [])
+
+  assert.deepEqual(faultsOf({ ...ideal, axes: { ...axes, 'Bad Id': { name: '', format: String } } }), ["The axis 'Bad Id' has an id that is not small letters, digits and hyphens alone.", "The axis 'Bad Id' has no name."])
+  assert.deepEqual(faultsOf({ ...ideal, journeys: [{ ...whole, levels: [{ ...first, place: { depth: 2 } }, third] }, back] }), ["The level 'first' is placed on the axis 'depth', which the game does not name."])
+  assert.deepEqual(faultsOf({ ...ideal, sound: { pitch: { axis: 'depth', perPower: Number.NaN } } }), ["The game's pitch follows the axis 'depth', which the game does not name.", "The game's pitch moves by NaN a power of ten, which is no number."])
+
+  // The ideas: one or two of the game's journeys, under a map of a kind the registry holds, by that kind's checks
+  assert.deepEqual(
+    faultsOf({
+      ...ideal,
+      ideas: [
+        { id: '', name: '', journeys: ['out'] },
+        { id: 'twice', name: 'Twice', journeys: ['out', 'out'] },
+        { id: 'twice', name: 'Again', journeys: ['nowhere'] },
+      ],
+    }),
+    ['Idea 0 has no id.', 'Idea 0 has no name.', "The idea 'twice' shows the journey 'out' twice.", "The idea 'twice' shares its id with another.", "The idea 'twice' shows the journey 'nowhere', which the game does not hold."],
+  )
+  // @ts-expect-error: the registry holds no map of this kind
+  const globe: Idea = { id: 'odd', name: 'Odd', journeys: ['out'], map: { kind: 'globe' } }
+  assert.deepEqual(faultsOf({ ...ideal, ideas: [globe] }), ["The idea 'odd' has a map of the kind 'globe', which no table holds."])
+  assert.deepEqual(faultsOf({ ...ideal, ideas: [{ id: 'scale', name: 'Scale', journeys: ['out', 'back'], map: { kind: 'ladders', ties: [{ name: 'light', from: 'out', to: 'out', rate: 0 }] } }] }), [
+    "The ladders of the idea 'scale' show the journey 'back', which stands on no axis.",
+    "The ladders of the idea 'scale' show the journey 'back', which has no span.",
+    "The ladders of the idea 'scale' have the tie 'light', which ties a ladder to itself.",
+    "The ladders of the idea 'scale' have the tie 'light', which has a rate of 0, which is not above 0.",
+  ])
+  assert.deepEqual(faultsOf({ ...ideal, ideas: [{ id: 'when', name: 'When', journeys: ['out'], map: { kind: 'timeline', perScreen: 1e9, lens: { from: -1e7, to: 100, screens: 1 }, beyond: 'powers' } }] }), [
+    "The timeline of the idea 'when' shows the journey 'out', which begins at 0.001 years from today, which is not in the past.",
+  ])
+
+  // A journey's axis, span, rungs, marks, stretches, dials, passage and ending
+  const faulty = defineJourney({
+    ...whole,
+    along: 'depth',
+    span: { from: 10, to: 1, home: 1 },
+    levelSpan: 0,
+    rungs: [
+      { id: 'near', name: 'Near', from: 3, to: 2 },
+      { id: 'near', name: 'Again', horizon: true },
+    ],
+    marks: [
+      { id: 'beat', name: 'Beat', at: Number.POSITIVE_INFINITY, source: '' },
+      { id: 'beat', name: 'Again', at: 1 },
+    ],
+    stretches: [{ name: 'Body', from: 2, to: 2 }],
+    dials: { clock: 'depth', marks: ['beat', 'pulse'] },
+    // @ts-expect-error: the registry holds no beat of this kind
+    passage: { along: 'depth', steps: [{ ticks: 0.5, ticksAPower: 0, beats: [{ kind: 'spin' }] }, { beats: [] }] },
+    ending: { ...ending, opensAfter: 'nowhere', rung: 'far', look: 'end', steps: [] },
+  })
+  assert.deepEqual(faultsOf({ ...ideal, ideas: [], journeys: [faulty, back] }, ['first']), [
+    "The journey 'out' stands on the axis 'depth', which the game does not name.",
+    "The journey 'out' spans 10 to 1, which runs backwards.",
+    "The journey 'out' stands a level at 0 times its place, which is not above 0.",
+    "The journey 'out' has the rung 'near' from 3 to 2, which runs backwards.",
+    "The journey 'out' has two rungs named 'near'.",
+    "The journey 'out' has the mark 'beat' at Infinity, which is no place.",
+    "The journey 'out' has the mark 'beat' with an empty source.",
+    "The journey 'out' has two marks named 'beat'.",
+    "The journey 'out' has the stretch 'Body' from 2 to 2, which runs backwards.",
+    "The journey 'out' reads its dials from the axis 'depth', which the game does not name.",
+    "The journey 'out' has a dial for the mark 'pulse', which it does not have.",
+    "The journey 'out' plays its passage along the axis 'depth', which the game does not name.",
+    "The journey 'out''s passage, step 0, names the beat 'spin', which no table holds.",
+    "The journey 'out''s passage, step 0, lasts 0.5 ticks, which is not a whole number above 0.",
+    "The journey 'out''s passage, step 0, takes 0 ticks a power, which is not above 0.",
+    "The journey 'out''s passage, step 1, has no beat.",
+    "The journey 'out''s ending opens after the level 'nowhere', which the journey does not hold.",
+    "The journey 'out''s ending stands on the rung 'far', which the journey does not have.",
+    "The journey 'out''s ending names the look 'end', which the game's loaders do not hold.",
+    "The journey 'out''s ending has no step.",
+  ])
 })
 
 await test("what a journey's rules show is gathered for its map, and for a level's card", () => {
