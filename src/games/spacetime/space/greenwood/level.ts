@@ -32,10 +32,21 @@ import { defineLevel } from '../../../../core/index.ts'
 //   at its best   the swinging doubling and the last one left for the way back. (1 + 4 + 10) × 3 + 35, × 2: 160;
 //                 less the rope's 35, × 3, less its squad's 2, + 200: 573 at the turn, and back × 2 × 2, less what
 //                 the strikes take before each doubling: 2,128
+//
+// Its place, on the game's three axes:
+//
+//   size   100 m, the order of the giant tree that waits to fall, as tall as the tallest trees there are: the
+//          coast redwood Hyperion stands 116.22 m (Wikipedia, Hyperion (tree)), on Space's People rung
+//   date   a thousand years ago: the game's own, the battle being one it tells and no history's, set among the
+//          armies of Evolution's Wall
+//   clock  a second to the second: the game's own, the battle played at the pace it is fought, a body's own clock,
+//          which the mass's ten units a second bears out, near a sprinter's best of 12.4 m/s (Wikipedia, Footspeed:
+//          a record of 44.72 km/h)
 export const level = defineLevel({
   id: 'greenwood',
   name: 'Greenwood',
   line: 'Your fire clears the road. Grow, turn back, and outrun what wakes.',
+  place: { size: 100, date: -1000, clock: 1 },
   look: 'greenwood',
   play: {
     speed: 10,
