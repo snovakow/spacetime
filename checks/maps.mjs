@@ -534,12 +534,21 @@ try {
   if (parts.has('site')) {
     const page = await chrome.page()
     await page.size(1280, 720)
-    // It opens on the card of its first level, as before, and so does the small game's page
-    await page.goto(base, `${stage}?.dataset.screen === 'card'`)
+    // Each page, the site's and the small game's, opens on its title, and ?level= opens that level's card on each
+    await page.goto(base, `${stage}?.dataset.screen === 'title'`)
+    const title = await page.attributes()
+    await page.goto(`${base}?fixture`, `${stage}?.dataset.screen === 'title'`)
+    const smallTitle = await page.attributes()
+    await page.goto(`${base}?level=greenwood`, `${stage}?.dataset.screen === 'card'`)
     const card = await page.attributes()
-    await page.goto(`${base}?fixture`, `${stage}?.dataset.screen === 'card'`)
+    await page.goto(`${base}?fixture&level=fixture`, `${stage}?.dataset.screen === 'card'`)
     const smallCard = await page.attributes()
-    row('the page opens on the card of its first level, and the small game on its own', 'the site, and ?fixture', `${card.screen} of ${card.level}; ${smallCard.screen} of ${smallCard.level}, in the look ${smallCard.look}`, card.screen === 'card' && card.level === 'greenwood' && smallCard.screen === 'card' && smallCard.level === 'fixture')
+    row(
+      'each page opens on its title, and ?level= opens that level\'s card on each',
+      'the site, and ?fixture',
+      `${title.screen}; ${smallTitle.screen}; with ?level= ${card.screen} of ${card.level}; ${smallCard.screen} of ${smallCard.level}, in the look ${smallCard.look}`,
+      title.screen === 'title' && smallTitle.screen === 'title' && card.screen === 'card' && card.level === 'greenwood' && smallCard.screen === 'card' && smallCard.level === 'fixture',
+    )
     await page.evaluate(`document.querySelector('.card .start').click()`)
     await page.until(`${stage}.dataset.screen === 'playing'`)
     row('a press on the card starts the level', '?fixture', `${(await page.attributes()).screen}`, true)

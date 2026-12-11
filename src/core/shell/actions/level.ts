@@ -100,14 +100,12 @@ export const level: MakeActions<LevelActions> = (host) => {
 
   return {
     actions,
-    // Where the address names a level without the pilot, or names none, the page opens on a card: the level's,
-    // or the game's first that can be played. With the pilot the run starts at once, past the card, as play's
-    // own entry starts it
+    // Where the address names a level without the pilot, the page opens on that level's card. With the pilot
+    // the run starts at once, past the card, as play's own entry starts it; and where it names neither, the page
+    // stays on the title it starts on
     enter(given) {
-      if (given.pilot) return false
-      const id = given.level ?? host.game.journeys.flatMap((journey) => journey.levels).find((one) => isBuilt(one))?.id
-      if (id === undefined) return false
-      actions.open(id)
+      if (given.pilot || given.level === null) return false
+      actions.open(given.level)
       return store.getState().screen === 'card'
     },
   }

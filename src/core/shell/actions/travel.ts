@@ -12,8 +12,6 @@ export interface TravelActions {
   toTitle(): void
   // The map of one of the game's ideas, by its id
   toMap(idea: string): void
-  // The id of the level that follows the one in hand, or null where none does
-  following(): string | null
   // On to what follows: the passage into the next level, or the journey's ending
   next(): void
   // Past the sequence that is playing, where it may be skipped
@@ -129,11 +127,6 @@ export const travel: MakeActions<TravelActions> = (host) => {
       waiting = null
       // A map holds no run and is drawn in no level's look
       store.setState({ screen: 'map', idea: id, journey: null, level: null, run: null, sequence: null, look: null, sound: null })
-    },
-    following() {
-      const { level } = store.getState()
-      const on = level === null ? null : follows(host.game, level)
-      return on && 'level' in on ? on.level : null
     },
     next() {
       const state = store.getState()

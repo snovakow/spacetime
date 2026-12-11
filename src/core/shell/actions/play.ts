@@ -75,8 +75,10 @@ export const play: MakeActions<PlayActions> = (host) => {
   }
   return {
     actions,
-    // Where nothing before it took the first screen, the level the address names is played, or the game's first
+    // Where the address asks for the pilot, the level it names is played at once, or the game's first. Without
+    // the pilot nothing is played as the page starts: a level's card or the title is shown first
     enter(flags) {
+      if (!flags.pilot) return false
       const id = flags.level ?? firstBuilt(host.game)
       if (id === null) return false
       actions.play(id)
