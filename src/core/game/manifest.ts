@@ -1,9 +1,9 @@
-import type { DeepPartial, SpecOf } from '../rules/kind.ts'
+import type { DeepPartial, Naming, Shown, SpecOf } from '../rules/kind.ts'
 import type { Level, Place, Specs } from '../rules/level.ts'
 import { isBuilt, validateLevel } from '../rules/level.ts'
 import { kinds as registered } from '../rules/registry.ts'
 import type { Kinds } from '../rules/registry.ts'
-import type { RunOptions } from '../rules/run.ts'
+import type { Carried, RunOptions } from '../rules/run.ts'
 import type { Tuning } from '../rules/tuning.ts'
 import type { Journey } from './journey.ts'
 import type { Progress } from './progress.ts'
@@ -123,6 +123,36 @@ export function startOf(manifest: Manifest, level: Level<Specs>, progress: Progr
     return { rules: journey.rules, carried, tuning, words }
   }
   return { rules: [], carried: undefined, tuning, words }
+}
+
+// What a journey's rules show of what the journey carries, in the game's words, gathered from each rule that is
+// built and shows anything, in the order the journey names them. With no level it is what stands beside the
+// journey's map: what the journey carries on from the furthest of its levels to have left anything, or what a new
+// journey carries where none has. Given a level, by its id, it is what that level starts with, for its card. A
+// journey or a level the game does not hold shows nothing
+export function shown(manifest: Manifest, journey: string, progress: Progress, kinds: Kinds = registered, level?: string): readonly Shown[] {
+  const held = manifest.journeys.find((one) => one.id === journey)
+  if (!held) return []
+  let carried: Carried | undefined
+  if (level === undefined) {
+    const left = Object.hasOwn(progress.carried, journey) ? progress.carried[journey] : {}
+    const furthest = held.levels.findLast((one) => Object.hasOwn(left, one.id))
+    if (furthest) carried = left[furthest.id]
+  } else {
+    const found = held.levels.find((one) => one.id === level)
+    if (!found) return []
+    carried = startOf(manifest, found, progress).carried
+  }
+
+  const { words } = manifest
+  const naming: Naming = { kinds, name: (id, own) => (words && Object.hasOwn(words, id) ? words[id] : own) }
+  const said: Shown[] = []
+  for (const id of held.rules) {
+    const rule = Object.hasOwn(kinds.journeyRules, id) ? kinds.journeyRules[id] : undefined
+    if (!rule?.built || !rule.shows) continue
+    said.push(...rule.shows(carried && Object.hasOwn(carried, id) ? rule.parse(carried[id]) : rule.fresh(), naming))
+  }
+  return said
 }
 
 // How a level's place is heard: a factor on the pitch of every voice, and one on the tempo
