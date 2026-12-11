@@ -1,0 +1,133 @@
+/* The map screen lies over the stage and takes every press itself: a finger on it drags the map, so it neither
+   scrolls nor picks out text */
+.map {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #05060a;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.map-view,
+.map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The map's name lies over its leading edge, on a shade that the map fades into */
+.map-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: calc(env(safe-area-inset-top) + 0.6rem) calc(env(safe-area-inset-right) + 0.6rem) 1.6rem calc(env(safe-area-inset-left) + 0.6rem);
+  background: linear-gradient(#05060a 45%, rgb(5 6 10 / 0));
+  pointer-events: none;
+}
+
+.map-head h1,
+.map-head p {
+  margin: 0;
+}
+
+.map-name {
+  font-size: 1.2rem;
+}
+
+.map-line {
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+.map-back {
+  width: 2.75rem;
+  height: 2.75rem;
+  border: none;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.14);
+  color: inherit;
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* A word on the map is placed by its view, from the map's top left corner, as the map moves under it */
+.map-word {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  pointer-events: none;
+  text-shadow: 0 0 0.3rem #000, 0 0 0.3rem #000;
+  will-change: transform;
+}
+
+.map-word.power {
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.55;
+}
+
+.map-word.rung {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
+.map-word.mark {
+  opacity: 0.9;
+}
+
+.map-word.journey {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(5 6 10 / 0.85);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+button.map-word {
+  padding: 0.35rem 0.7rem;
+  border: none;
+  border-radius: 999px;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-shadow: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* A level with nothing to play yet, or not open yet, is named all the same */
+button.map-word:disabled,
+button.map-word.locked {
+  background: rgb(255 255 255 / 0.18);
+  color: #fff;
+}
+
+button.map-word:disabled {
+  cursor: default;
+}
+
+button.map-word.horizon {
+  background: none;
+  color: #ffd54a;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
