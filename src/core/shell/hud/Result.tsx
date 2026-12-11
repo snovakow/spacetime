@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useStore } from 'zustand'
+import { follows } from '../../game/unlock.ts'
 import type { Host } from '../host.ts'
 import { createWords } from '../words.ts'
+import { nearestBinding } from './binding.ts'
 import './hud.css'
 
 // A level's stars, as three marks of which so many are lit, read aloud as a number
@@ -18,8 +20,10 @@ export function Stars({ count, label }: { count: number; label: string }) {
 }
 
 // The result: on a finish, the stars, the count and the best count, with anything the journey's rules offer to
-// keep, then Retry, and Next where something follows. On a loss, how near the mass came: how far along the level
-// it got, and at a boss what the boss had left, with Retry alone. Its buttons sit low, under the thumb
+// keep, then Retry, and Next where something follows, a level or the journey's ending. On a loss, how near the
+// mass came: how far along the level it got, at a boss what the boss had left, and where a binding that holds a
+// set piece was hurt and not broken, what the nearest to breaking had left, with Retry alone. Its buttons sit
+// low, under the thumb
 export function Result({ host }: { host: Host }) {
   const run = useStore(host.store, (state) => state.run)
   const id = useStore(host.store, (state) => state.level)
@@ -29,7 +33,7 @@ export function Result({ host }: { host: Host }) {
   const [kept, setKept] = useState<string | null>(null)
   const result = run?.result
   if (!run || !result) return null
-  const following = host.actions.following()
+  const following = id === null ? null : follows(host.game, id)
   const best = id !== null && Object.hasOwn(progress.levels, id) ? progress.levels[id].best : result.count
   const boss = run.world.boss
   const bossFull = boss ? (run.level.play.bosses?.[boss.index]?.health ?? 0) : 0
@@ -37,6 +41,7 @@ export function Result({ host }: { host: Host }) {
   // and never reached is no part of how near the mass came
   const met = boss !== null && boss.health > 0 && (boss.health < bossFull || boss.attack >= 0)
   const along = Math.floor(result.progress * 100)
+  const binding = result.finished ? null : nearestBinding(run.level.play.blockers, run.world.blockers)
   const keep = (chosen: string): void => {
     setKept(chosen)
     host.actions.keep(chosen)
@@ -71,6 +76,11 @@ export function Result({ host }: { host: Host }) {
           {boss && met && (
             <p className="result-boss">
               {words('bossHad', 'The boss had')} {Math.ceil(boss.health)} {words('of', 'of')} {bossFull} {words('left', 'left')}.
+            </p>
+          )}
+          {binding && (
+            <p className="result-binding">
+              {words('bindingHad', 'The binding had')} {binding.count} {words('of', 'of')} {binding.full} {words('left', 'left')}.
             </p>
           )}
         </>

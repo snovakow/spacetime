@@ -289,7 +289,7 @@ try {
 
   if (parts.has('kit') || parts.has('uploads')) {
     const page = tabs[0]
-    await page.goto(`${base}?fixture`, `${stage}?.dataset.screen`)
+    await page.goto(`${base}?fixture&level=fixture`, `${stage}?.dataset.screen`)
     if (parts.has('kit')) {
       // Every tile of every variant: baked at the size it is laid at, the sky at 256 and the floor at 128, on a
       // canvas kept off the GPU, as the stage bakes; and live at 1,024 and 512 on the GPU's canvas, as the stage
@@ -728,7 +728,7 @@ try {
     for (const rate of [1, 4]) {
       await page.throttle(rate)
       // The bake of each variant's two loops, timed in the page by the kit's own bake
-      await page.goto(`${base}?fixture`, `${stage}?.dataset.screen`)
+      await page.goto(`${base}?fixture&level=fixture`, `${stage}?.dataset.screen`)
       const baked = await page.evaluate(`(async () => {
         const look = (await import('/src/core/render/looks/proof.ts')).default
         const { paletteOf } = await import('/src/core/render/looks/plain.ts')
@@ -823,7 +823,7 @@ try {
 
   if (parts.has('weights')) {
     const page = tabs[0]
-    await page.goto(`${base}?fixture`, `${stage}?.dataset.screen`)
+    await page.goto(`${base}?fixture&level=fixture`, `${stage}?.dataset.screen`)
     const most = await page.evaluate('document.createElement("canvas").getContext("webgl2").getParameter(WebGL2RenderingContext.prototype.MAX_TEXTURE_SIZE ?? 3379)')
     const rooms = piloted.run.world.units.capacity
     values.weights = { units: rooms, most }

@@ -144,13 +144,13 @@ const pageFiles = {
   'page.ts': [
     "import { mount } from '/src/core/page.ts'",
     "import { game } from '/src/games/spacetime/game.ts'",
-    "const [journey] = game.journeys",
-    "const [level] = journey.levels",
+    "const journey = game.journeys.find((one) => one.levels.some((held) => 'play' in held))!",
+    "const level = journey.levels.find((held) => 'play' in held)!",
     "const root = document.getElementById('root')",
     "if (!root) throw new Error('The page has no element to put the game in')",
     "mount({",
     "  root,",
-    "  game: { id: 'made-up', title: 'Made up', journeys: [{ ...journey, levels: [{ ...level, id: 'bare' }, { ...level, id: 'dressed', look: 'madeUp' }] }] },",
+    "  game: { id: 'made-up', title: 'Made up', journeys: [{ ...journey, levels: [{ ...level, id: 'bare' }] }, { ...journey, id: 'dressed-journey', levels: [{ ...level, id: 'dressed', look: 'madeUp' }] }] },",
     "  looks: { madeUp: () => import('./look.ts') },",
     "  site: 'made-up',",
     "})",
@@ -235,18 +235,26 @@ async function lazy() {
     row('a level that names a look the page has no loader for is drawn plain, and the page says so', 'webgpu', `data-look ${lostRead.look}; the page's log: ${warned.join(' | ') || 'nothing of it'}`, lostRead.look === 'plain' && warned.length === 1)
     await lost.close()
 
-    // The core's own look, on the site's own page. A game's level that names no look is drawn plain, and the
-    // core's look is not fetched for it; with the core's own small game on the page its look is fetched once,
-    // as its level is first opened or played, after the small game itself and the loading of looks had come
+    // The core's own look. On this check's own page, a game's level that names no look is drawn plain, and the
+    // core's look is not fetched for it; on the site's own page, with the core's own small game on it, its look is
+    // fetched once, as its level is first opened or played, after the small game itself and the loading of looks
+    // had come
     const isProof = (one) => one.name === 'looks/proof.ts'
+    // The browser asks the site once for its icon, after the first of its pages has loaded, and the site names none,
+    // so the 404 falls on whichever of its pages comes first. This load takes it: it is held until its own failed
+    // requests show the icon's 404, or five seconds have passed, and is read for nothing
+    const first = await chrome.page()
+    await first.goto(base, 'document.querySelector("#stage")?.dataset.screen')
+    for (let waited = 0; waited < 5000 && !first.failed.some((one) => one.includes('/favicon.ico')); waited += 100) await sleep(100)
+    await first.close()
     for (const [backend, flag] of backends) {
-      const site = await open(`?level=greenwood${flag}`, base)
+      const site = await open(`?level=bare${flag}`)
       await sleep(2000)
       const [gameRead, gameFetched] = [await site.attributes(), await fetched(site)]
       row("a game's level that names no look is drawn plain, and the core's own look is not fetched for it", backend, `two seconds after the card: data-backend ${gameRead.backend}, data-level ${gameRead.level}, data-look ${gameRead.look}; fetched: ${said(gameFetched)}`, gameRead.backend === backend && gameRead.look === 'plain' && gameFetched.some((one) => one.name === 'shell/looks.ts') && !gameFetched.some(isProof))
       await site.close()
 
-      const card = await open(`?fixture${flag}`, base)
+      const card = await open(`?fixture&level=fixture${flag}`, base)
       await card.until('document.querySelector("#stage")?.dataset.look !== "plain"', 20000).catch(() => {})
       // The renderer says what it started on a little after the card is up
       await card.attribute('backend')

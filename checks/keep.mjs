@@ -460,7 +460,7 @@ try {
 
   if (parts.has('warm') || (!costliest && (parts.has('tiers') || parts.has('cost')))) {
     const page = tabs[0]
-    await page.goto(`${base}?fixture`, `${stage}?.dataset.screen`)
+    await page.goto(`${base}?fixture&level=fixture`, `${stage}?.dataset.screen`)
     const warmed = await page.evaluate(`(async () => {
       const look = (await import('/src/core/render/looks/proof.ts')).default
       const { paletteOf } = await import('/src/core/render/looks/plain.ts')
