@@ -8,7 +8,7 @@ import { kinds } from '../rules/registry.ts'
 import { createRun } from '../rules/run.ts'
 import { defineJourney } from './journey.ts'
 import type { Manifest } from './manifest.ts'
-import { defineGame, startOf, validateGame, voicing } from './manifest.ts'
+import { defineGame, shown, startOf, validateGame, voicing } from './manifest.ts'
 import type { Progress } from './progress.ts'
 import { emptyProgress } from './progress.ts'
 
@@ -132,4 +132,45 @@ await test('a level is handed what the built level before it in its journey left
 await test('every level is voiced at 1 and 1 until a game says how its place is heard', () => {
   for (const level of [first, locked, third, alone]) assert.deepEqual(voicing(game, level), { pitch: 1, tempo: 1 })
   assert.notEqual(voicing(game, first), voicing(game, first))
+})
+
+await test("what a journey's rules show is gathered for its map, and for a level's card", () => {
+  // A rule made here: it carries names, and shows each in the game's word for it, or as it is
+  const names = (saved: unknown): readonly string[] => (Array.isArray(saved) ? saved.filter((one): one is string => typeof one === 'string') : [])
+  const showing: Kinds = {
+    ...kinds,
+    journeyRules: {
+      ...kinds.journeyRules,
+      pace: { built: true, tuning: {}, fresh: () => [], parse: names, shows: (carried, naming) => names(carried).map((id) => ({ id, name: naming.name(id, id), line: `Kept: ${id}` })) },
+    },
+  }
+  const progress: Progress = { levels: {}, carried: { out: { first: { pace: ['add', 'keen'] } }, back: { alone: { pace: ['spined'] } } }, endings: [] }
+
+  // Beside the map, what the journey carries on, the game's own word standing where it has one
+  assert.deepEqual(shown(game, 'out', progress, showing), [
+    { id: 'add', name: 'More', line: 'Kept: add' },
+    { id: 'keen', name: 'keen', line: 'Kept: keen' },
+  ])
+  // From the furthest level to have left anything: a later level's replaces an earlier one's
+  const further: Progress = { ...progress, carried: { ...progress.carried, out: { ...progress.carried.out, third: { pace: ['swift'] } } } }
+  assert.deepEqual(shown(game, 'out', further, showing), [{ id: 'swift', name: 'swift', line: 'Kept: swift' }])
+  // A journey that has left nothing shows what a new one carries, which is nothing here
+  assert.deepEqual(shown(game, 'out', emptyProgress, showing), [])
+
+  // For a card, what that level starts with: what the built level before it left, and nothing for the first
+  assert.deepEqual(shown(game, 'out', further, showing, 'third').map((one) => one.id), ['add', 'keen'])
+  assert.deepEqual(shown(game, 'out', further, showing, 'first'), [])
+  assert.deepEqual(shown(game, 'out', further, showing, 'locked').map((one) => one.id), ['add', 'keen'])
+
+  // What was saved is made whole by the rule before it is shown
+  const broken: Progress = { ...progress, carried: { out: { first: { pace: ['add', 7, null] } } } }
+  assert.deepEqual(shown(game, 'out', broken, showing).map((one) => one.id), ['add'])
+
+  // A journey under no rules, a rule not built yet, a rule that shows nothing, and a journey or a level the game
+  // does not hold each show nothing
+  assert.deepEqual(shown(game, 'back', progress, showing), [])
+  assert.deepEqual(shown(game, 'out', progress, unbuilt), [])
+  assert.deepEqual(shown(game, 'out', progress, paced), [])
+  assert.deepEqual(shown(game, 'nowhere', progress, showing), [])
+  assert.deepEqual(shown(game, 'out', progress, showing, 'alone'), [])
 })
