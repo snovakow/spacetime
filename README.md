@@ -2,7 +2,9 @@
 
 **TypeScript + React + three.js + React Three Fiber + Vite + WebGPU**
 
-Spacetime is a 3D crowd runner in the browser, at its start, under one law: a level starts with one unit and ends with many. Its first level, Greenwood, is a valley road whose gates add to the crowd, take from it, multiply it and divide it. The crowd fires by itself at what stands against it: squads that hold their ground or advance, blockers that seal gates until they are broken, and a horde of thousands that chases it back from the head of the valley. At the valley's head a captain throws strikes onto the road, each marked by a ring before it lands, and a tree held by a rope falls across the road once the crowd's fire breaks the rope. Each crowd is drawn as instances, the part of it far off in less detail, so that it can run to thousands of units.
+Spacetime is a 3D crowd runner in the browser, at its start, under one law: a level starts with one unit and ends with many. Its first playable level, Greenwood, is a valley road whose gates add to the crowd, take from it, multiply it and divide it. The crowd fires by itself at what stands against it: squads that hold their ground or advance, blockers that seal gates until they are broken, and a horde of thousands that chases it back from the head of the valley. At the valley's head a captain throws strikes onto the road, each marked by a ring before it lands, and a tree held by a rope falls across the road once the crowd's fire breaks the rope. Each crowd is drawn as instances, the part of it far off in less detail, so that it can run to thousands of units.
+
+The page opens on its title, with the game's two ideas, each a map of its levels. Evolution is a timeline of dates from 13.8 billion years ago, through today, to the death of the Sun, the last star and the last black hole. Scale is two ladders tied by the speed of light, one of sizes for the journey through Space and one of clocks for the journey through Time. Every level stands at a size, a date and a clock, shown on its card and at the top left in play, where the date moves on by the clock. A journey's levels open in order, each once the level before it among those that can be played is finished.
 
 ## Stack
 
@@ -19,7 +21,7 @@ Around them are zustand for game state, drei's helpers and a leva control panel 
 
 ## Controls
 
-Drag across the screen to steer, from wherever the drag begins: one screen width takes the crowd from one wall to the other. The left and right arrow keys, or A and D, steer too. Esc or P pauses a run and resumes it; the pause button and leaving the tab pause it too, and the pause screen holds the settings. The count at the top of the screen is the size of the crowd, and the bar under it shows how far along the level it has come.
+Drag across the screen to steer, from wherever the drag begins: one screen width takes the crowd from one wall to the other. The left and right arrow keys, or A and D, steer too. Esc or P pauses a run and resumes it; the pause button and leaving the tab pause it too, and the pause screen holds the settings. The count at the top of the screen is the size of the crowd, and the bar under it shows how far along the level it has come. On a map, a drag, the wheel, the arrow keys and Page Up and Page Down move along it, and Home returns to where it opened.
 
 ## Workflow
 
