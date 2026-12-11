@@ -2,6 +2,16 @@
 
 Version Release Notes
 
+## 0.6.0 - 2026-12-11
+
+- Title screen with the game's two ideas, Evolution and Scale, their three journeys and the stars won in each
+- Evolution's map: a timeline from 13.8 billion years ago through named eras to the death of the Sun, the last star and the last black hole, with God on the horizon
+- Scale's map: Space's ladder of sizes and Time's ladder of clocks, tied by the speed of light, Time's with a hand turning at every power of ten and eight marks from an electron's orbit to the age of the universe
+- Every level in its place on its map, shown locked until it opens
+- Level card with the level's size, date and clock, and a way back to its map
+- Size, date and clock at the top left in play, the date moving on by the level's clock
+- Result of a lost level: how much the binding holding the tree had left
+
 ## 0.5.3 - 2026-12-11
 
 - Backend improvements
