@@ -432,3 +432,7 @@ await test("the first tick of a pilot's run makes nothing that a phase or a kind
   assert.equal(run.tick, 1)
   assert.ok(run.world.boss && run.world.setPieces[0].stage === 'armed')
 })
+
+await test('it is placed on all three axes: a size of 100 m, a date a thousand years ago, and a second to the second', () => {
+  assert.deepEqual(level.place, { size: 100, date: -1000, clock: 1 })
+})
