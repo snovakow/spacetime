@@ -7,7 +7,8 @@ import type { Carried, RunOptions } from '../rules/run.ts'
 import type { Tuning } from '../rules/tuning.ts'
 import type { Journey } from './journey.ts'
 import type { Progress } from './progress.ts'
-import type { maps } from './registry.ts'
+import { beats, maps } from './registry.ts'
+import type { Step } from './sequence.ts'
 
 // A game's manifest is the one file that declares the game: the core holds the engine, and a game is data, looks
 // and this. It names who the game is, the axes its levels are placed on, its ideas with the maps that show them,
@@ -34,7 +35,7 @@ export interface Manifest {
   readonly words?: Readonly<Record<string, string>>
 }
 
-// How far a power of ten on an axis shifts a voicing, by the axis's id
+// How far a power of ten on an axis shifts a voicing, by the axis's id: in octaves, up where it is above 0
 export interface Voiced {
   readonly axis: string
   readonly perPower: number
@@ -45,8 +46,10 @@ export interface Axis {
   readonly name: string
   // A value on the axis in words, by the scale's own wording or the game's
   format(value: number): string
-  // Where its value stands after some seconds of a level's play, for an axis that moves while a level plays
-  during?(place: Place, secondsPlayed: number): number
+  // How far its value has moved after some seconds of a level's play, for an axis that moves while a level plays.
+  // It is given apart from the level's place, since a small move laid on a value far from 0 is lost to rounding:
+  // a picosecond is nothing beside a date 66 years back
+  moved?(place: Place, secondsPlayed: number): number
 }
 
 // One of a game's ideas: one journey, or two tied on one map
@@ -73,6 +76,11 @@ const idForm = /^[a-z0-9-]+$/
 // name a rule that is not built yet, which a run passes over, and a level may have nothing to play yet
 export function validateGame(manifest: Manifest, lookIds?: readonly string[], kinds: Kinds = registered): readonly string[] {
   const faults: string[] = []
+  const axes = manifest.axes ?? {}
+  for (const [id, axis] of Object.entries(axes)) {
+    if (!idForm.test(id)) faults.push(`The axis '${id}' has an id that is not small letters, digits and hyphens alone.`)
+    if (axis.name === '') faults.push(`The axis '${id}' has no name.`)
+  }
   if (!idForm.test(manifest.id)) faults.push(`The game's id, '${manifest.id}', is not small letters, digits and hyphens alone.`)
   if (manifest.title === '') faults.push('The game has no title.')
   if (manifest.journeys.length === 0) faults.push('The game has no journey.')
@@ -101,9 +109,102 @@ export function validateGame(manifest: Manifest, lookIds?: readonly string[], ki
       levels.add(level.id)
       for (const fault of validateLevel(level, kinds)) faults.push(`${named}: ${fault}`)
       if (lookIds && level.look !== undefined && !lookIds.includes(level.look)) faults.push(`${named} names the look '${level.look}', which the game's loaders do not hold.`)
+      // A game that names its axes places its levels on them alone
+      if (manifest.axes) for (const axis of Object.keys(level.place ?? {})) if (!Object.hasOwn(axes, axis)) faults.push(`${named} is placed on the axis '${axis}', which the game does not name.`)
     }
+    journeyFaults(manifest, journey, holder, lookIds, faults)
   })
+
+  ideaFaults(manifest, journeys, faults)
+  for (const [part, voiced] of [['pitch', manifest.sound?.pitch], ['tempo', manifest.sound?.tempo]] as const) {
+    if (!voiced) continue
+    if (manifest.axes && !Object.hasOwn(axes, voiced.axis)) faults.push(`The game's ${part} follows the axis '${voiced.axis}', which the game does not name.`)
+    if (!Number.isFinite(voiced.perPower)) faults.push(`The game's ${part} moves by ${voiced.perPower} a power of ten, which is no number.`)
+  }
   return faults
+}
+
+// Every fault in what a journey names beside its levels: the axis it stands on, its span, its stretches and
+// marks, its dials, and the steps of its passage and its ending
+function journeyFaults(manifest: Manifest, journey: Journey, holder: string, lookIds: readonly string[] | undefined, faults: string[]): void {
+  // A game that names no axes leaves its journeys' axes unchecked
+  const axes = manifest.axes
+  const axisFault = (axis: string, what: string): void => {
+    if (axes && !Object.hasOwn(axes, axis)) faults.push(`${holder} ${what} the axis '${axis}', which the game does not name.`)
+  }
+  if (journey.along !== undefined) axisFault(journey.along, 'stands on')
+  if (journey.span && journey.span.to !== null && !(journey.span.from < journey.span.to)) faults.push(`${holder} spans ${journey.span.from} to ${journey.span.to}, which runs backwards.`)
+  if (journey.levelSpan !== undefined && !(journey.levelSpan > 0)) faults.push(`${holder} stands a level at ${journey.levelSpan} times its place, which is not above 0.`)
+
+  const rungs = new Set<string>()
+  for (const rung of journey.rungs ?? []) {
+    if (rungs.has(rung.id)) faults.push(`${holder} has two rungs named '${rung.id}'.`)
+    rungs.add(rung.id)
+    if (!('horizon' in rung) && !(rung.from < rung.to)) faults.push(`${holder} has the rung '${rung.id}' from ${rung.from} to ${rung.to}, which runs backwards.`)
+  }
+  const marks = new Set<string>()
+  for (const mark of journey.marks ?? []) {
+    if (marks.has(mark.id)) faults.push(`${holder} has two marks named '${mark.id}'.`)
+    marks.add(mark.id)
+    if (!Number.isFinite(mark.at)) faults.push(`${holder} has the mark '${mark.id}' at ${mark.at}, which is no place.`)
+    if (mark.source === '') faults.push(`${holder} has the mark '${mark.id}' with an empty source.`)
+  }
+  for (const stretch of journey.stretches ?? []) if (!(stretch.from < stretch.to)) faults.push(`${holder} has the stretch '${stretch.name}' from ${stretch.from} to ${stretch.to}, which runs backwards.`)
+
+  if (journey.dials) {
+    axisFault(journey.dials.clock, 'reads its dials from')
+    for (const mark of journey.dials.marks) if (!marks.has(mark)) faults.push(`${holder} has a dial for the mark '${mark}', which it does not have.`)
+  }
+  if (journey.passage) {
+    axisFault(journey.passage.along, 'plays its passage along')
+    stepFaults(journey.passage.steps, `${holder}'s passage`, faults)
+  }
+  const { ending } = journey
+  if (ending) {
+    if (ending.opensAfter !== 'last-built' && !journey.levels.some((level) => level.id === ending.opensAfter)) faults.push(`${holder}'s ending opens after the level '${ending.opensAfter}', which the journey does not hold.`)
+    if (ending.rung !== undefined && !rungs.has(ending.rung)) faults.push(`${holder}'s ending stands on the rung '${ending.rung}', which the journey does not have.`)
+    if (lookIds && ending.look !== undefined && !lookIds.includes(ending.look)) faults.push(`${holder}'s ending names the look '${ending.look}', which the game's loaders do not hold.`)
+    stepFaults(ending.steps, `${holder}'s ending`, faults)
+  }
+}
+
+// Every fault in a sequence's steps: a beat the registry does not hold, or a step with no length
+function stepFaults(steps: readonly Step[], holder: string, faults: string[]): void {
+  if (steps.length === 0) faults.push(`${holder} has no step.`)
+  steps.forEach((step, place) => {
+    if (step.beats.length === 0) faults.push(`${holder}, step ${place}, has no beat.`)
+    for (const beat of step.beats) if (!Object.hasOwn(beats, beat.kind)) faults.push(`${holder}, step ${place}, names the beat '${beat.kind}', which no table holds.`)
+    if (typeof step.ticks === 'number' && !(step.ticks > 0 && Number.isInteger(step.ticks))) faults.push(`${holder}, step ${place}, lasts ${step.ticks} ticks, which is not a whole number above 0.`)
+    if (step.ticksAPower !== undefined && !(step.ticksAPower > 0)) faults.push(`${holder}, step ${place}, takes ${step.ticksAPower} ticks a power, which is not above 0.`)
+  })
+}
+
+// Every fault in a game's ideas: each names one journey or two that the game holds, and a map of a kind the
+// registry holds, whose own checks it passes
+function ideaFaults(manifest: Manifest, journeys: ReadonlySet<string>, faults: string[]): void {
+  const ideas = new Set<string>()
+  manifest.ideas?.forEach((idea, place) => {
+    const holder = idea.id === '' ? `Idea ${place}` : `The idea '${idea.id}'`
+    if (idea.id === '') faults.push(`${holder} has no id.`)
+    else if (ideas.has(idea.id)) faults.push(`${holder} shares its id with another.`)
+    ideas.add(idea.id)
+    if (idea.name === '') faults.push(`${holder} has no name.`)
+    for (const id of idea.journeys) if (!journeys.has(id)) faults.push(`${holder} shows the journey '${id}', which the game does not hold.`)
+    if (idea.journeys.length === 2 && idea.journeys[0] === idea.journeys[1]) faults.push(`${holder} shows the journey '${idea.journeys[0]}' twice.`)
+    const { map } = idea
+    if (!map) return
+    if (!Object.hasOwn(maps, map.kind)) {
+      faults.push(`${holder} has a map of the kind '${map.kind}', which no table holds.`)
+      return
+    }
+    for (const fault of mapFaults(map, idea, manifest)) faults.push(fault)
+  })
+}
+
+// A map's own checks, by its kind
+function mapFaults(map: MapSpec, idea: Idea, manifest: Manifest): readonly string[] {
+  if (map.kind === 'timeline') return maps.timeline.validate(map, idea, manifest)
+  return maps.ladders.validate(map, idea, manifest)
 }
 
 // How a run of one of a game's levels is made, by the page and by the tests alike: its journey's rules, what the
@@ -161,6 +262,17 @@ export interface Voicing {
   tempo: number
 }
 
-// The voicing of a level of a game. It is 1 and 1 until the manifest says how pitch and tempo follow a level's
-// place on its axes
-export const voicing: (manifest: Manifest, level: Level<Specs>) => Voicing = () => ({ pitch: 1, tempo: 1 })
+// A factor of 2 to the power of how many octaves a level's place moves a voicing: perPower octaves for each power
+// of ten its value on the axis stands from 1. A place with no value on the axis, or one that no power of ten
+// reaches, as a date in the past, is heard at 1
+function octaves(by: Voiced | undefined, place: Place | undefined): number {
+  if (!by || !place || !Object.hasOwn(place, by.axis)) return 1
+  const value = place[by.axis]
+  return value > 0 && Number.isFinite(value) ? 2 ** (by.perPower * Math.log10(value)) : 1
+}
+
+// The voicing of a level of a game: 1 and 1 where the manifest does not say how pitch and tempo follow a level's
+// place on its axes, and otherwise as far from 1 as the place stands from 1 on each axis
+export function voicing(manifest: Manifest, level: Level<Specs>): Voicing {
+  return { pitch: octaves(manifest.sound?.pitch, level.place), tempo: octaves(manifest.sound?.tempo, level.place) }
+}
