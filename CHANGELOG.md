@@ -2,6 +2,10 @@
 
 Version Release Notes
 
+## 0.7.1 - 2026-12-15
+
+- Passage between levels at the middle of the screen: the crowd seen whole as it fuses, and the fused unit inside the frame of each power of ten as the view pulls back
+
 ## 0.7.0 - 2026-12-14
 
 - Splinter, before Greenwood in Space: white cells in a capillary on the way to a wound, eating the bacteria antibodies have marked and losing one for one to the rest
