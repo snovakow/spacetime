@@ -5,14 +5,17 @@
 //   node --experimental-strip-types checks/sequences.mjs [base] [part ...]
 //
 // The base is the address of a server of the page, the dev server, http://localhost:5300/ unless given. The parts
-// are site, beats, god, steps, timing and heap, all of them unless some are named. timing and heap time the page,
-// so they are run while nothing else is at work.
+// are site, beats, god, steps, timing, heap, placing and middle, all of them unless some are named. timing and
+// heap time the page, so they are run while nothing else is at work. placing is read in Node alone: where the
+// rig's middle line of sight meets the strip, and where the tableau stands about it.
 //
 // site plays the core's own small game on the site's page, with ?fixture: its passage with ?passage= and its
 // ending with ?ending. Every other part draws a page of its own, made here outside src and taken down again: each
 // of the eight beats in a step made up on the spot, the ending of a journey whose look comes late, and Spacetime's
 // own ending, the culmination, played plain. No journey of the game names its ending yet, so that page lays it
-// into Evolution, beside a stand-in built level that the ending can follow, and the game's words beside it
+// into Evolution, beside a stand-in built level that the ending can follow, and the game's words beside it. middle
+// reads where the tableau stands in the picture, on that page and on the site's, at a size wider than tall and at a
+// phone's upright one: the one unit at the picture's middle, a mass whole, and the words and the counter beside them
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { argv, exit } from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +23,7 @@ import { launch, round, sleep } from './drive.mjs'
 
 const given = argv.slice(2)
 const base = given[0]?.startsWith('http') ? given.shift() : 'http://localhost:5300/'
-const all = ['site', 'beats', 'god', 'steps', 'timing', 'heap']
+const all = ['site', 'beats', 'god', 'steps', 'timing', 'heap', 'placing', 'middle']
 const parts = new Set(given.length > 0 ? given : all)
 for (const part of parts) {
   if (all.includes(part)) continue
@@ -53,6 +56,8 @@ import { game as spacetime } from '../../../../src/games/spacetime/game.ts'
 // beat draws the same at every point of its step
 const journey = (id: string, steps: readonly Step[], extra: object = {}) =>
   defineJourney({ id, name: id, rules: [], levels: [{ ...fixtureLevel, id: id + '-level' }], ending: { name: id, opensAfter: 'last-built', skip: 'always', steps }, ...extra })
+// A level whose critical mass is the most units the tableau draws, which an ending played from the address carries
+const most = (id: string) => ({ ...fixtureLevel, id: id + '-level', play: { ...fixtureLevel.play, stars: [60, 1500] } })
 
 export const beatsGame = defineGame({
   id: 'beats',
@@ -68,7 +73,15 @@ export const beatsGame = defineGame({
     journey('one', [{ ticks: 60, beats: [{ kind: 'dark' }] }, { ticks: 120, beats: [{ kind: 'one' }] }]),
     journey('words', [{ ticks: 60, beats: [{ kind: 'one' }] }, { ticks: 120, beats: [{ kind: 'one' }, { kind: 'words', key: 'line' }] }]),
     journey('slow', [{ ticks: 120, beats: [{ kind: 'one' }] }]),
-  ].map((one) => (one.id === 'slow' ? { ...one, ending: { ...one.ending!, look: 'slow' } } : one)),
+    // A mass of the most units the tableau draws, carried in as the level's critical mass: fused, with the one
+    // unit after it, and thinned
+    journey('fuse-most', [{ ticks: 120, beats: [{ kind: 'fuse' }] }, { ticks: 60, beats: [{ kind: 'one' }] }], { levels: [most('fuse-most')] }),
+    journey('thin-most', [{ ticks: 120, beats: [{ kind: 'thin' }] }], { levels: [most('thin-most')] }),
+    // The one unit, then pulled back a power at a time, in a look that names the banked strip and in one that
+    // names the tube
+    journey('banked', [{ ticks: 60, beats: [{ kind: 'one' }] }, { beats: [{ kind: 'pullback', from: 1e-3, to: 1e3 }] }]),
+    journey('tube', [{ ticks: 60, beats: [{ kind: 'one' }] }, { beats: [{ kind: 'pullback', from: 1e-3, to: 1e3 }] }]),
+  ].map((one) => (one.id === 'slow' || one.id === 'banked' || one.id === 'tube' ? { ...one, ending: { ...one.ending!, look: one.id } } : one)),
 })
 
 // Spacetime as it stands, with Evolution's ending laid into its journey, a stand-in built level in Second
@@ -89,10 +102,13 @@ import '../../../../src/core/shell/shell.css'
 import { beatsGame, godGame } from './game.ts'
 
 // The game the address asks for, the beats' or Spacetime's. The beats' ending named slow is drawn in a look that
-// comes 800 ms late, the proof look
+// comes 800 ms late, the proof look; the one named banked in the proof look, whose strip is banked, as it comes; and
+// the one named tube in Splinter's look, whose strip is the tube
 const show = new URLSearchParams(location.search).get('show') ?? 'beats'
 const late = () => new Promise((done) => setTimeout(done, 800)).then(() => import('../../../../src/core/render/looks/proof.ts'))
-const host = createHost({ game: show === 'god' ? godGame : beatsGame, site: 'sequences-check', looks: { slow: late } })
+const banked = () => import('../../../../src/core/render/looks/proof.ts')
+const tube = () => import('../../../../src/games/spacetime/space/splinter/look/look.ts')
+const host = createHost({ game: show === 'god' ? godGame : beatsGame, site: 'sequences-check', looks: { slow: late, banked, tube } })
 
 // Every frame's work is timed here, past the first sixty, since the read-out times a run's frames alone
 const frame = host.frame
@@ -222,6 +238,8 @@ try {
     {
       const page = await open('?fixture&passage=fixture-far')
       await screen(page, 'map')
+      // The map writes where it stands at its own first frame, which may come a frame after the screen turns to it
+      await page.until(`Boolean(document.querySelector('${stage}')?.dataset.mapAt)`, 5000).catch(() => {})
       const at = await read(page)
       row('?passage= played out ends on its map', 'site, ?fixture', `screen ${at.screen}, the last step ${at.sequenceStep} at tick ${at.sequenceTick}, map ${at.mapAt ? 'drawn' : 'not drawn'}`, at.screen === 'map' && at.sequenceTick === 90 && Boolean(at.mapAt))
       await close(page)
@@ -488,6 +506,363 @@ try {
       await close(one)
     }
   }
+  // ───── Where the tableau stands, in Node ─────
+  if (parts.has('placing')) {
+    // The rig as the stage makes it, with no run, posing a camera for a picture wider than tall and for a phone's
+    // upright one, over each kind of strip a sequence is drawn on: the flat one, the banked strips of Greenwood's
+    // look and the proof look, and Splinter's tube, each laid over the strip a look stands on while no level is in
+    // play. Then where its middle line of sight meets the strip, and where the tableau stands about that point
+    const { PerspectiveCamera, Scene, Vector3 } = await import('three/webgpu')
+    const { rig } = await import('../src/core/render/rig.ts')
+    const { strips } = await import('../src/core/render/registry.ts')
+    const { eyeOf, meet, reach } = await import('../src/core/render/middle.ts')
+    const greenwood = (await import('../src/games/spacetime/space/greenwood/look/look.ts')).default
+    // The proof look starts its stars' pictures loading as it is read, and Node has no picture to load them into:
+    // one that loads nothing stands in, since only the look's strip is read here
+    globalThis.Image ??= class {
+      decode() {
+        return Promise.resolve()
+      }
+    }
+    const proof = (await import('../src/core/render/looks/proof.ts')).default
+    const splinter = (await import('../src/games/spacetime/space/splinter/look/look.ts')).default
+    const noStrip = { length: 1, width: 8, walls: [] }
+    const shapes = [
+      { named: 'flat', shape: strips.flat.shape({ kind: 'flat' }, noStrip, {}) },
+      { named: "banked, Greenwood's", shape: strips.banked.shape(greenwood.strip, noStrip, {}) },
+      { named: 'banked, the proof look', shape: strips.banked.shape(proof.strip, noStrip, {}) },
+      { named: "the tube, Splinter's", shape: strips.tube.shape(splinter.strip, noStrip, {}) },
+    ]
+    // The plain unit, its foot on the strip and 0.62 tall, so its middle stands 0.31 off the strip; and the most
+    // units the tableau draws, which a mass stands as a disc of, 0.42 apart at a spread of 1
+    const middle = 0.31
+    const box = { min: { x: -0.16, y: 0, z: -0.16 }, max: { x: 0.16, y: 0.62, z: 0.16 } }
+    const rim = 0.42 * Math.sqrt(1500 - 1)
+    const blank = () => ({ origin: new Vector3(), across: new Vector3(), up: new Vector3(), along: new Vector3() })
+    const frame = blank()
+    const eye = { at: new Vector3(), right: new Vector3(), up: new Vector3(), ahead: new Vector3(), wide: 0, high: 0 }
+    const out = new Float64Array(3)
+    const point = new Vector3()
+    const ndc = new Vector3()
+    // Where a point of the world falls in the picture, in pixels from its centre, right and down
+    const offsetOf = (camera, width, height, at) => {
+      ndc.copy(at).project(camera)
+      return [(ndc.x * width) / 2, (-ndc.y * height) / 2]
+    }
+    const far = (offset) => Math.hypot(offset[0], offset[1])
+    for (const { named, shape } of shapes) {
+      for (const [size, width, height] of [
+        ['900 by 600', 900, 600],
+        ['390 by 844', 390, 844],
+      ]) {
+        const camera = new PerspectiveCamera(50, width / height, 0.3, 900)
+        const play = { tick: 0, alpha: 0, time: 0, pace: 1, count: 0, progress: 0, centre: { s: 0, x: 0, lastS: 0, lastX: 0 }, sight: Infinity, shield: 0, spread: 1, flow: 1, heading: 1, flash: 0, since: () => Infinity }
+        const drawer = rig({ camera, scene: new Scene(), play, look: () => ({ shape }) })
+        drawer.take({ run: null, sequence: {}, look: null, variant: null, options: { tier: 'full', bands: true, reduceMotion: false, debug: false, measure: false, without: null } })
+        drawer.draw({ tick: 0, alpha: 0, stepped: true })
+        eyeOf(camera.matrixWorld.elements, camera.projectionMatrix.elements, eye)
+        const met = meet(shape, eye, 0, false, frame, out)
+        const [s, x] = [out[0], out[1]]
+        shape.place(s, x, 0, point)
+        const centred = offsetOf(camera, width, height, point)
+        const foot = drawer.near
+        const numbers = named === 'flat' && width > height ? ' (against 9.96 ahead of the start, the foot 1.04 behind it and 11.0 short of the point)' : ''
+        values[`placing ${named} ${size}`] = { s, x, foot }
+        row('where the middle line of sight meets the strip', `${named}, ${size}`, `${met ? '' : 'met nothing; '}s ${round(s, 3)}, x ${round(x, 4)}; the picture's foot at s ${round(foot, 3)}, ${round(s - foot, 3)} short of it${numbers}; the point ${round(centred[0], 3)} across and ${round(centred[1], 3)} down of the picture's centre`, met && far(centred) < 0.01 && (numbers === '' || (Math.abs(s - 9.96) < 0.005 && Math.abs(foot + 1.04) < 0.005)))
+        // A row's place about the point at a pull back of 0, 1 and 4 powers, and the one unit's middle on the line at
+        // each. A row stands its own reach from the middle unit, scaled with the picture, so on a flat stretch of strip
+        // the world's step from the point to it is the step at a pull back of 0, scaled by the same 10 to the power
+        const rowAt = [1.5, -0.8]
+        const steps = []
+        const lines = []
+        let onLine = true
+        for (const powers of [0, 1, 4]) {
+          const scale = 10 ** -powers
+          meet(shape, eye, middle * scale, false, frame, out)
+          const [footS, footX] = [out[0], out[1]]
+          shape.frame(footS, footX, frame)
+          point.copy(frame.origin).addScaledVector(frame.up, middle * scale)
+          const unit = offsetOf(camera, width, height, point)
+          shape.place(footS + rowAt[0] * scale, footX + rowAt[1] * scale, 0, point)
+          shape.place(s, x, 0, ndc)
+          const step = point.sub(ndc).divideScalar(scale)
+          steps.push(step.clone())
+          lines.push(`${powers} powers: the unit's foot at s ${round(footS, 4)}, x ${round(footX, 4)}, its middle ${round(unit[0], 4)} across and ${round(unit[1], 4)} down; the row's step from the point over the scale (${round(step.x, 3)}, ${round(step.y, 3)}, ${round(step.z, 3)})`)
+          onLine = onLine && far(unit) < 0.01
+        }
+        const steady = steps.every((one) => one.distanceTo(steps[0]) < 1e-3)
+        row("the one unit's middle on the line, and a row's place about the point, at a pull back of 0, 1 and 4 powers", `${named}, ${size}`, lines.join('; '), named.startsWith('the tube') ? null : onLine && steady)
+        // A mass of 1,500 whole: how far the tableau lets it reach about the middle unit's place, and so how much
+        // closer than 0.42 it stands
+        meet(shape, eye, middle, false, frame, out)
+        shape.frame(out[0], out[1], frame)
+        const most = reach(eye, frame, box, 1, false, 32)
+        values[`placing ${named} ${size}`].reach = most
+        row('a mass of 1,500 whole: how far its rim may reach, and its spacing', `${named}, ${size}`, `the rim may reach ${round(most, 3)} about the middle unit's place, where at 0.42 apart it would reach ${round(rim, 3)}: ${most < rim ? `0.42 closed to ${round((0.42 * most) / rim, 4)}` : 'it stands at 0.42'}`, named.startsWith('the tube') ? null : most > 1)
+        // Faults planted: each reading fails where the tableau is placed as it was, or half-mended
+        if (named === 'flat') {
+          // The unit's foot on the line, and not its middle
+          meet(shape, eye, 0, false, frame, out)
+          shape.frame(out[0], out[1], frame)
+          point.copy(frame.origin).addScaledVector(frame.up, middle)
+          const footed = offsetOf(camera, width, height, point)
+          // The unit 0.42 ahead of the strip's start and scaled about the start, where the tableau stood it before
+          shape.place(0.42, 0, middle, point)
+          const before = offsetOf(camera, width, height, point)
+          row('planted: the foot on the line, and the unit about the strip\'s start', `${named}, ${size}`, `the foot on the line puts the middle ${round(footed[0], 2)} across and ${round(footed[1], 2)} down; standing 0.42 ahead of the start, ${round(before[0], 2)} across and ${round(before[1], 2)} down: each fails the two pixels`, far(footed) > 2 && far(before) > 2)
+        }
+        drawer.dispose()
+      }
+    }
+    for (const { shape } of shapes) shape.dispose()
+  }
+
+  // ───── Where the tableau stands in the picture ─────
+  if (parts.has('middle')) {
+    const sizes = [
+      ['900 by 600', 900, 600],
+      ['390 by 844', 390, 844],
+    ]
+    const backends = [
+      ['webgpu', ''],
+      ['webgl', '&webgl'],
+    ]
+    // How each look's units are found. The plain unit and the proof look's are found by the lean of their colour,
+    // its own hue away from grey, so that a unit in shade, or one a pixel or two across and blended with the sky,
+    // is still found and the grey at the edge of a word or a frame is not: a pixel leans as the unit does where its
+    // colour less its own mean points the way the unit's does, within a cosine of 0.9, and is at least a share as
+    // far from grey, 0.35 to seed the search and 0.2 to gather it. The plain sky leans 0.14 of the way, and a white
+    // frame none. Greenwood's forester is found by its coat and hood within 45 of their green, as Splinter's checks
+    // find it. Each search is seeded tighter, over the whole picture or, in the proof look, whose sky holds blue
+    // stars, its middle half, and then gathered in a box about the seed. Splinter's unit, a pale cell on a wall of
+    // its own warm colour, is found as what differs from the wall by more than 30 on a channel, the wall's colour
+    // read round the edge of a box about the picture's middle
+    const finders = {
+      plain: { colour: [43, 179, 160], lean: true, seed: 0.35, within: 0.2 },
+      proof: { colour: [85, 214, 255], lean: true, seed: 0.35, within: 0.2, middle: true },
+      greenwood: { colour: [30, 115, 100], seed: 45, within: 45 },
+      splinter: { apart: 30 },
+    }
+    const lens = await chrome.page()
+    await lens.evaluate(`
+      window.lean = async (png, colour, share, box) => {
+        const image = new Image()
+        image.src = 'data:image/png;base64,' + png
+        await image.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = image.width
+        canvas.height = image.height
+        const context = canvas.getContext('2d', { willReadFrequently: true })
+        context.drawImage(image, 0, 0)
+        const { data, width, height } = context.getImageData(0, 0, image.width, image.height)
+        const [bx0, by0, bx1, by1] = box ?? [0, 0, width, height]
+        const mean = (colour[0] + colour[1] + colour[2]) / 3
+        const tr = colour[0] - mean, tg = colour[1] - mean, tb = colour[2] - mean
+        const own = Math.sqrt(tr * tr + tg * tg + tb * tb)
+        let count = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, sx = 0, sy = 0
+        for (let y = by0; y < by1; y++) {
+          for (let x = bx0; x < bx1; x++) {
+            const at = (y * width + x) * 4
+            const m = (data[at] + data[at + 1] + data[at + 2]) / 3
+            const r = data[at] - m, g = data[at + 1] - m, b = data[at + 2] - m
+            const far = Math.sqrt(r * r + g * g + b * b)
+            if (far < share * own || (r * tr + g * tg + b * tb) / (far * own) < 0.9) continue
+            count++
+            sx += x
+            sy += y
+            if (x < x0) x0 = x
+            if (x > x1) x1 = x
+            if (y < y0) y0 = y
+            if (y > y1) y1 = y
+          }
+        }
+        return count ? { count, box: [x0, y0, x1, y1], centroid: [sx / count, sy / count] } : { count: 0 }
+      }
+      window.apart = async (png, by, box) => {
+        const image = new Image()
+        image.src = 'data:image/png;base64,' + png
+        await image.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = image.width
+        canvas.height = image.height
+        const context = canvas.getContext('2d', { willReadFrequently: true })
+        context.drawImage(image, 0, 0)
+        const { data, width } = context.getImageData(0, 0, image.width, image.height)
+        const [bx0, by0, bx1, by1] = box
+        const ground = [0, 0, 0]
+        let edge = 0
+        for (let y = by0; y < by1; y++) {
+          for (let x = bx0; x < bx1; x++) {
+            if (y !== by0 && y !== by1 - 1 && x !== bx0 && x !== bx1 - 1) continue
+            const at = (y * width + x) * 4
+            for (let c = 0; c < 3; c++) ground[c] += data[at + c]
+            edge++
+          }
+        }
+        for (let c = 0; c < 3; c++) ground[c] /= edge
+        let count = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, sx = 0, sy = 0
+        for (let y = by0; y < by1; y++) {
+          for (let x = bx0; x < bx1; x++) {
+            const at = (y * width + x) * 4
+            if (Math.abs(data[at] - ground[0]) <= by && Math.abs(data[at + 1] - ground[1]) <= by && Math.abs(data[at + 2] - ground[2]) <= by) continue
+            count++
+            sx += x
+            sy += y
+            if (x < x0) x0 = x
+            if (x > x1) x1 = x
+            if (y < y0) y0 = y
+            if (y > y1) y1 = y
+          }
+        }
+        return count ? { count, box: [x0, y0, x1, y1], centroid: [sx / count, sy / count] } : { count: 0 }
+      }
+    `)
+    const search = (picture, finder, tight, box) =>
+      finder.lean ? lens.evaluate(`lean(${JSON.stringify(picture)}, ${JSON.stringify(finder.colour)}, ${tight ? finder.seed : finder.within}, ${JSON.stringify(box ?? null)})`) : chrome.find(picture, finder.colour, tight ? finder.seed : finder.within, box)
+    // A unit's pixels, and their centre from the picture's centre, each pixel taken at its own centre, right and down
+    async function unitIn(picture, named, width, height, room = 70) {
+      const finder = finders[named]
+      if (finder.apart) {
+        const box = [Math.round(width / 2 - room), Math.round(height / 2 - room), Math.round(width / 2 + room), Math.round(height / 2 + room)]
+        const found = await lens.evaluate(`apart(${JSON.stringify(picture)}, ${finder.apart}, ${JSON.stringify(box)})`)
+        return found.count ? { ...found, off: [found.centroid[0] + 0.5 - width / 2, found.centroid[1] + 0.5 - height / 2] } : found
+      }
+      const first = await search(picture, finder, true, finder.middle ? [Math.round(width / 4), Math.round(height / 4), Math.round((3 * width) / 4), Math.round((3 * height) / 4)] : undefined)
+      if (!first.count) return { count: 0 }
+      const [cx, cy] = first.centroid
+      const found = await search(picture, finder, false, [Math.max(0, Math.floor(cx - room)), Math.max(0, Math.floor(cy - room)), Math.min(width, Math.ceil(cx + room)), Math.min(height, Math.ceil(cy + room))])
+      return found.count ? { ...found, off: [found.centroid[0] + 0.5 - width / 2, found.centroid[1] + 0.5 - height / 2] } : { count: 0 }
+    }
+    // A mass's pixels over the whole picture
+    async function massIn(picture, named, width, height) {
+      const found = await search(picture, finders[named], false)
+      return found.count ? { ...found, off: [found.centroid[0] + 0.5 - width / 2, found.centroid[1] + 0.5 - height / 2] } : found
+    }
+    const off = (one) => (one.count ? `${round(one.off[0], 2)} across and ${round(one.off[1], 2)} down, ${one.count} pixels` : 'not found')
+    const apart = (one) => (one.count ? Math.hypot(one.off[0], one.off[1]) : Infinity)
+    const clear = (one, width, height) => one.count > 0 && one.box[0] > 0 && one.box[1] > 0 && one.box[2] < width - 1 && one.box[3] < height - 1
+    // The box of a page element's text, as the page lays it out: left, top, right and bottom
+    const textBox = (selector) =>
+      `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e || e.hidden || !e.textContent) return null; const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return b.width ? [b.left, b.top, b.right, b.bottom].map((v) => Math.round(v * 10) / 10) : null })()`
+    const union = (boxes) => {
+      const real = boxes.filter(Boolean)
+      return real.length ? [Math.min(...real.map((b) => b[0])), Math.min(...real.map((b) => b[1])), Math.max(...real.map((b) => b[2])), Math.max(...real.map((b) => b[3]))] : null
+    }
+    values.middle = {}
+    for (const [size, width, height] of sizes) {
+      for (const [backend, flag] of backends) {
+        const where = `${size}, ${backend}`
+        const tag = `${width}x${height}-${backend}`
+        // A hold on this check's page or the site's, its picture saved, and what the page shows
+        const take = async (address, tick, name, site = false) => {
+          const page = await open(address, { width, height })
+          if (site) await siteHeld(page, tick)
+          else {
+            await held(page)
+            await sleep(300)
+          }
+          const picture = await shot(page, `middle-${name}-${tag}`)
+          const got = await read(page)
+          const boxes = { counter: union(await Promise.all(['.count-number', '.count-infinity', '.count-mark'].map((one) => page.evaluate(textBox(one))))), words: await page.evaluate(textBox('.beat-words')) }
+          await close(page)
+          return { picture, got, boxes }
+        }
+        const beats = (journey, tick, extra = '') => `show=beats&ending=${journey}&at=${round((tick + 0.01) / 60, 5)}${flag}${extra}`
+        const seen = {}
+        // The one unit, at every hold where it stands alone: the beats one and pullback, the fuse's own end, the one
+        // unit in the banked look and pulled back a power there, the small game's ending and the culmination's last
+        // step. The proof look's sky is left out where its unit is read, since its stars are of the unit's own blue
+        const ones = [
+          ['one', beats('one', 150), 150, 'plain'],
+          ['pullback', beats('pullback', 1), 1, 'plain'],
+          ['pullback', beats('pullback', 15), 15, 'plain'],
+          ['pullback', beats('pullback', 30), 30, 'plain'],
+          ['pullback', beats('pullback', 36), 36, 'plain'],
+          ['fuse-most', beats('fuse-most', 120), 120, 'plain'],
+          ['banked', beats('banked', 30, '&without=tiles.sky'), 30, 'proof'],
+          ['banked', beats('banked', 90, '&without=tiles.sky'), 90, 'proof'],
+          ['site ending', `?fixture&ending&at=1.5${flag}&without=tiles.sky`, 90, 'proof', true],
+          ['god', `show=god&ending=evolution&at=29${flag}`, 1740, 'plain'],
+        ]
+        const clean = await open(`show=god&ending=evolution&at=0.1${flag}`, { width, height })
+        await clean.evaluate('localStorage.clear()')
+        await close(clean)
+        for (const [name, address, tick, finder, site] of ones) {
+          const taken = await take(address, tick, `${name.replace(' ', '-')}-${tick}`, site)
+          const unit = await unitIn(taken.picture, finder, width, height)
+          seen[`${name} ${tick}`] = { unit, boxes: taken.boxes, step: taken.got.sequenceStep, tick: taken.got.sequenceTick }
+        }
+        const unitRows = Object.entries(seen)
+        const pulled = unitRows.filter(([key, one]) => key.startsWith('pullback') && one.unit.count)
+        const kept = unitRows.filter(([key]) => !key.startsWith('pullback')).concat(pulled.length ? [pulled[0], pulled.at(-1)] : [])
+        row("the one unit's centre at the picture's, at every hold where it stands alone", where, unitRows.map(([key, one]) => `${key}: ${off(one.unit)}`).join('; '), kept.every(([, one]) => apart(one.unit) <= 2) && pulled.length >= 2 && pulled[0][0] === 'pullback 1')
+        // A mass of 1,500 whole at the first tick of a fuse and of a thinning; at the fuse's last tick of a mass its
+        // centre, beside the one unit's a tick on
+        const fuseFirst = await take(beats('fuse-most', 1), 1, 'fuse-most-1')
+        const thinFirst = await take(beats('thin-most', 1), 1, 'thin-most-1')
+        const fuseLast = await take(beats('fuse-most', 119), 119, 'fuse-most-119')
+        const pile = await take(beats('fuse', 119), 119, 'fuse-119')
+        const [a, b, c, d] = await Promise.all([fuseFirst, thinFirst, fuseLast, pile].map((one) => massIn(one.picture, 'plain', width, height)))
+        values.middle[`${where} masses`] = { fuseFirst: a, thinFirst: b, fuseLast: c, pile: d }
+        row('a mass of 1,500 whole at the first tick of a fuse and of a thinning: the box of its pixels clear of the four edges', where, `the fuse at tick 1: box ${JSON.stringify(a.box ?? null)}, ${a.count ?? 0} pixels; the thinning at tick 1: box ${JSON.stringify(b.box ?? null)}, ${b.count ?? 0} pixels; the picture ${width} by ${height}`, clear(a, width, height) && clear(b, width, height))
+        row("the fuse's last tick of a mass: its centre within ten pixels of the picture's, beside the one unit's a tick on", where, `1,500 at tick 119: ${off(c)}; the one unit at tick 120: ${off(seen['fuse-most 120'].unit)}; the beats' own fuse of 200 at tick 119: ${off(d)}`, apart(c) <= 10 && apart(d) <= 10)
+        // The culmination: its line under the one unit, and the counter beside the mass as the thinning begins
+        const god = seen['god 1740']
+        const words = god.boxes.words
+        row("the culmination's last step: the game's line under the one unit's pixels, touching none", where, `the unit's box ${JSON.stringify(god.unit.box ?? null)}; the line's box ${JSON.stringify(words)}`, Boolean(words && god.unit.count && words[1] > god.unit.box[3]))
+        const thinning = await take(`show=god&ending=evolution&at=${round(1.01 / 60, 5)}${flag}`, 1, 'god-thin-1')
+        const mass = await massIn(thinning.picture, 'plain', width, height)
+        const counter = thinning.boxes.counter
+        const reaches = Boolean(counter && mass.count && mass.box[1] <= counter[3] && mass.box[0] <= counter[2] && mass.box[2] >= counter[0])
+        values.middle[`${where} thinning`] = { mass, counter }
+        row("the culmination's thinning at its first tick: the counter's box and the mass's", where, `the counter ${JSON.stringify(counter)}; the mass ${JSON.stringify(mass.box ?? null)}, ${mass.count ?? 0} pixels, centred ${off(mass)}; the mass ${reaches ? 'reaches' : 'stays clear of'} the counter`, null)
+        // The small game's passage shows its mass, the count it carries, and no one unit
+        const passage = await take(`?fixture&passage=fixture-far&at=0.75${flag}`, 45, 'site-passage-45', true)
+        const carried = await unitIn(passage.picture, 'proof', width, height, 200)
+        row("the small game's passage: its mass, centred", where, `${off(carried)}, box ${JSON.stringify(carried.box ?? null)}`, null)
+        // The tube: the one unit, and pulled back a power, in Splinter's look, which no sequence of the game is
+        // drawn in
+        const tubes = []
+        // The box is kept inside the frame drawn a power under the size in view, a tenth of 0.42 of the picture's
+        // shorter side
+        for (const [tick, room] of [
+          [30, 40],
+          [90, Math.floor(Math.min(width, height) * 0.021) - 1],
+        ]) {
+          const taken = await take(beats('tube', tick), tick, `tube-${tick}`)
+          tubes.push([tick, await unitIn(taken.picture, 'splinter', width, height, room), taken.got.look])
+        }
+        row('the one unit in the tube, at a pull back of 0 and of one power', where, tubes.map(([tick, one, look]) => `tick ${tick} in look ${look}: ${off(one)}`).join('; '), null)
+        values.middle[where] = { seen, tubes, carried }
+      }
+    }
+    // The passage from Splinter to Greenwood, in Greenwood's look: held still, and with motion stilled, at the fuse's
+    // end
+    {
+      const address = (extra = '') => `?passage=greenwood&at=${round(60.01 / 60, 5)}${extra}`
+      const first = await open(address(), { width: 900, height: 600 })
+      await siteHeld(first, 60)
+      const one = await shot(first, 'middle-passage-60-a')
+      await sleep(1000)
+      const later = await shot(first, 'middle-passage-60-b')
+      await close(first)
+      const second = await open(address(), { width: 900, height: 600 })
+      await siteHeld(second, 60)
+      const again = await shot(second, 'middle-passage-60-c')
+      await close(second)
+      const floor = await chrome.compare(one, again)
+      const found = await chrome.compare(one, later)
+      row('?at= holds the passage from Splinter to Greenwood: two pictures a second apart', '900 by 600, webgpu, tick 60', `floor (two loads) ${said(floor)}; a second apart ${said(found)}`, floor.mean <= 1 && judge(found, floor) === 'same')
+      const stilled = await open(address('&motion=reduce'), { width: 900, height: 600 })
+      await siteHeld(stilled, 60)
+      const quiet = await shot(stilled, 'middle-passage-60-reduce')
+      await close(stilled)
+      const [moving, still] = await Promise.all([unitIn(one, 'greenwood', 900, 600), unitIn(quiet, 'greenwood', 900, 600)])
+      row("?motion=reduce: the fused unit's centre reads as without it", '900 by 600, webgpu, tick 60', `without ${off(moving)}; with ${off(still)}`, moving.count > 0 && still.count > 0 && Math.hypot(moving.off[0] - still.off[0], moving.off[1] - still.off[1]) <= 0.5)
+    }
+    await lens.close()
+  }
+
 } catch (error) {
   failed = true
   console.error(error)

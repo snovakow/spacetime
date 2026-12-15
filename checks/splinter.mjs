@@ -744,14 +744,14 @@ try {
       row(`the passage from Splinter to Greenwood, its ticks by step`, backend, `the fuse ${fuse} ticks, then ${powers} powers of ten, from ${from} m to ${to} m, at thirty ticks a power: ${whole} ticks, ${whole - fuse} after the fuse; held at ${holds.map((one) => `tick ${one.read} in step ${one.step}`).join(', ')}; data-look ${holds[0].look}, data-screen ${holds[0].screen}`, stepped && whole - fuse === 210 && powers === 7)
       const framed = holds.filter((one) => one.tick === fuse + 1 || (one.tick > fuse && (one.tick - fuse) % 30 === 0) || one.tick === whole - 1)
       row('each power of the pull back framed, and named on the page', backend, `${framed.map((one) => `tick ${one.tick}: ${JSON.stringify(one.named)}`).join(', ')}; saved as passage-${backend}-<tick>.png`, new Set(framed.map((one) => one.named)).size === powers + 1 && framed.every((one) => one.named !== ''))
-      // The unit is bound to two pixels of the picture's centre at every hold. The tableau stands its one unit
-      // ahead of the strip's start and scales about that start, while the frames are drawn about the page's
-      // middle, so the unit stands under the centre: the row is read against the bound and reported, and holds
-      // the file once the tableau is set about the picture's centre
+      // The unit is bound to two pixels of the picture's centre at every hold. The tableau stands its one unit with
+      // its own middle on the rig's middle line of sight, which falls at the picture's centre, and scales the picture
+      // about the point where that line meets the strip, so the unit stays at the centre, inside the frames the page
+      // draws about it, as the view pulls back
       const seen = holds.filter((one) => one.off && one.tick >= fuse)
       const far = Math.max(0, ...seen.map((one) => Math.hypot(one.off[0], one.off[1])))
       const within = seen.some((one) => one.tick === fuse) && far <= 2
-      row("the fused unit's centre against the picture's, 450 across and 300 down, at every hold where it is a pixel or more", backend, `${seen.map((one) => `tick ${one.tick}: ${round(one.off[0], 1)} across and ${round(one.off[1], 1)} down of the centre, ${one.unit.count} pixels`).join('; ')}; furthest ${round(far, 1)} pixels, against 2: ${within ? 'within' : 'not within'} the two pixels; not found at ticks ${JSON.stringify(holds.filter((one) => !one.off && one.tick >= fuse).map((one) => one.tick))}, where it is under a pixel`, within ? true : null)
+      row("the fused unit's centre against the picture's, 450 across and 300 down, at every hold where it is a pixel or more", backend, `${seen.map((one) => `tick ${one.tick}: ${round(one.off[0], 1)} across and ${round(one.off[1], 1)} down of the centre, ${one.unit.count} pixels`).join('; ')}; furthest ${round(far, 1)} pixels, against 2: ${within ? 'within' : 'not within'} the two pixels; not found at ticks ${JSON.stringify(holds.filter((one) => !one.off && one.tick >= fuse).map((one) => one.tick))}, where it is under a pixel`, within)
     }
     // Asked for by the address alone it ends on the map, as the small game's does; from a result it ends on the
     // next level's card, which the part next reads
