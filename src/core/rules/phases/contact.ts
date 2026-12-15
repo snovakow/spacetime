@@ -55,7 +55,8 @@ const early = 0.02
 
 // Finds each body that a unit of the mass has come to touch, and asks the level's verb what the touch does. A
 // tick in which any unit met a body is a meeting, which slows the next tick's advance by the phase's own
-// number. The count changes only by what a touch charges, which the tick settles as one loss
+// number. What the touches charge the mass is settled as one loss once they are done, and what a touch gives the
+// mass, where its verb gives any, is counted at once
 export const contact: Phase<ContactNumbers> = {
   tuning: { slow: 1, toll: 1, thorn: 1, reach: 0.4 },
   run(world, context) {
@@ -85,7 +86,9 @@ export const contact: Phase<ContactNumbers> = {
       if (units.x[row] > right) right = units.x[row]
     }
 
-    // The units are left as they stand until the tick's touches are settled, so their grid is laid once
+    // The units' grid is laid once, from where they stand as the touches begin, and every touch of the tick is
+    // looked up in it: what a touch charges leaves the units as they stand until the touches are settled, and
+    // what a touch gives musters them at once
     const grid = gridOf(units, play.strip)
     let laid = false
     for (let row = bodies.count - 1; row >= 0; row--) {
