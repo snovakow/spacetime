@@ -17,7 +17,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { argv, exit } from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { Vector3 } from 'three/webgpu'
-import { createRun, emptyProgress, startOf, tickLength } from '../src/core/index.ts'
+import { createRun, emptyProgress, record as recorded, startOf, tickLength, writeProgress } from '../src/core/index.ts'
 import { banked } from '../src/core/render/strip/banked.ts'
 import { game } from '../src/games/spacetime/game.ts'
 import { launch, round, sleep } from './drive.mjs'
@@ -778,8 +778,16 @@ try {
     // begun from the card's own control, and the level loaded straight into the pilot's run, each held at three
     // seconds, with the tile and with it left out. The tile's bytes are the difference on each path
     values.order = []
+    // Greenwood stands after Splinter in Space, so on a device that has never played its card is locked: the page
+    // is first handed a save in which Splinter is finished on one star and carries nothing on, made by the core's
+    // own functions, so that Greenwood is open and starts as it does from nothing
+    const unlocked = writeProgress(recorded(emptyProgress, 'space', 'splinter', { finished: true, count: 1, stars: 1, ticks: 1, progress: 1 }, {}))
     const viaCard = async (page, query) => {
       await page.goto(carded(query), `${stage}?.dataset.screen === "card" && document.querySelector(".card .start")`, 60000)
+      if (await page.evaluate('document.querySelector(".card .start").disabled')) {
+        await page.evaluate(`localStorage.setItem("spacetime:spacetime:progress", ${JSON.stringify(unlocked)})`)
+        await page.goto(carded(query), `${stage}?.dataset.screen === "card" && document.querySelector(".card .start")`, 60000)
+      }
       await sleep(600)
       const card = await page.attributes()
       const [x, y] = await page.evaluate(center('.card .start'))

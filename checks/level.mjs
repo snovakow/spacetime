@@ -11,7 +11,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import process, { argv } from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { createRun, emptyProgress, startOf, tickLength } from '../src/core/index.ts'
+import { createRun, emptyProgress, record as recorded, startOf, tickLength, writeProgress } from '../src/core/index.ts'
 import { courseLength } from '../src/core/rules/phases/advance.ts'
 import { game } from '../src/games/spacetime/game.ts'
 import { launch, round, sleep } from './drive.mjs'
@@ -95,10 +95,16 @@ async function pressOn(page, selector) {
   // When the press went down, as the page heard it, or before the press where the page keeps no record
   return page.evaluate(`window.kept?.presses.findLast((at) => at >= ${before}) ?? ${before}`)
 }
-// Loads an address with the page's storage emptied first, as a device that has never played
-async function fresh(page, query) {
+// Greenwood stands after Splinter in Space, so on a device that has never played its card is locked. A check that
+// starts it from its card first hands the page a save in which Splinter is finished on one star and carries
+// nothing on, made by the core's own functions, so that Greenwood is open and starts as it does from nothing
+const unlocked = writeProgress(recorded(emptyProgress, 'space', 'splinter', { finished: true, count: 1, stars: 1, ticks: 1, progress: 1 }, {}))
+// Loads an address with the page's storage emptied first, as a device that has never played, or with nothing in
+// it but a save handed over
+async function fresh(page, query, saved = null) {
   await page.goto(base)
   await page.evaluate('localStorage.clear()')
+  if (saved !== null) await page.evaluate(`localStorage.setItem("spacetime:spacetime:progress", ${JSON.stringify(saved)})`)
   await page.goto(`${base}?${query}`, 'document.querySelector("#stage")?.dataset.screen')
 }
 const logged = (page) => page.log.filter((line) => /^(exception|log error|error)/.test(line) && !/favicon|404/.test(line))
@@ -112,7 +118,7 @@ try {
     const expected = played({ pilot: false })
     for (const [backend, flag] of backends) {
       const page = await tab()
-      await fresh(page, `level=greenwood&seed=1${flag}`)
+      await fresh(page, `level=greenwood&seed=1${flag}`, unlocked)
       await page.until(screenIs('card'))
       await sleep(300)
       await page.shot(`${shots}card-${backend}.png`)
@@ -193,7 +199,7 @@ try {
     // and after a press on the stage the next gate is heard. At its end, the voices it sounded by kind of cue
     for (const [backend, flag] of backends) {
       const page = await tab()
-      await fresh(page, `level=greenwood&seed=1${flag}`)
+      await fresh(page, `level=greenwood&seed=1${flag}`, unlocked)
       await page.until(screenIs('card'))
       await sleep(1500)
       const before = { sound: (await page.attributes()).sound, record: await kept(page) }
@@ -351,10 +357,11 @@ try {
 
   if (parts.has('hint')) {
     // A first load with the storage empty: the hint for steering is on the page once the run starts, and gone
-    // after the first drag
+    // after the first drag. It is read on Splinter, the first level of Space that is built, since the hint is for
+    // a player who has finished nothing and Greenwood is locked to one
     for (const [backend, flag] of backends) {
       const page = await tab()
-      await fresh(page, `level=greenwood&seed=1${flag}`)
+      await fresh(page, `level=splinter&seed=1${flag}`)
       await pressOn(page, '.card .start')
       await page.until('document.querySelector(".hint")', 10000)
       await sleep(500)

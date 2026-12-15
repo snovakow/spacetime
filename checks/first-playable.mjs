@@ -11,7 +11,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { argv } from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { createRun, emptyProgress, playThrough, startOf, tickLength } from '../src/core/index.ts'
+import { createRun, emptyProgress, playThrough, record, startOf, tickLength, writeProgress } from '../src/core/index.ts'
 import { fixtureGame } from '../src/core/game/fixture.ts'
 import { game } from '../src/games/spacetime/game.ts'
 import { launch, round, sleep } from './drive.mjs'
@@ -81,10 +81,21 @@ function visit(query, { name, until = isHeld, during, timeout = 150000 } = {}) {
   }
 }
 
+// Greenwood stands after Splinter in Space, so on a device that has never played its card is locked. A check that
+// starts it from its card first hands the page a save in which Splinter is finished on one star and carries
+// nothing on, made by the core's own functions, so that Greenwood is open and starts as it does from nothing
+const unlocked = writeProgress(record(emptyProgress, 'space', 'splinter', { finished: true, count: 1, stars: 1, ticks: 1, progress: 1 }, {}))
+
 // A level the address names without the pilot opens on its card, and its run starts at the card's own start
-// control: pressed here as a player presses it, once the card is on the page
+// control: pressed here as a player presses it, once the card is on the page. Where the card is locked, the page
+// is handed the save that opens it and loaded again first
 async function pressStart(page) {
-  await page.until('document.querySelector("#stage")?.dataset.screen === "card" && document.querySelector(".card .start")', 30000)
+  const carded = 'document.querySelector("#stage")?.dataset.screen === "card" && document.querySelector(".card .start")'
+  await page.until(carded, 30000)
+  if (await page.evaluate('document.querySelector(".card .start").disabled')) {
+    await page.evaluate(`localStorage.setItem("spacetime:spacetime:progress", ${JSON.stringify(unlocked)})`)
+    await page.goto(await page.evaluate('location.href'), carded, 30000)
+  }
   const [x, y] = await page.evaluate('(() => { const box = document.querySelector(".card .start").getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2] })()')
   await page.press(x, y)
 }
@@ -461,7 +472,9 @@ try {
     const crosses = []
     for (const [place, [name]] of holds.entries()) {
       const one = seen[place]
-      const cross = await chrome.find(one.picture, [255, 0, 255], 40)
+      // The cross is drawn in the scene, so the level's look lies over it and pales it: it is found as what is
+      // near a paled magenta, widely
+      const cross = await chrome.find(one.picture, [255, 70, 245], 75)
       crosses.push(cross)
       values[`turn-${name}`] = { read: one.read, cross }
       row(`rig at a hold ${name} the turn (tick ${one.read.tick})`, 'webgpu', `data-rig ${JSON.stringify(one.read.rig)}; the cross's centroid at row ${cross.count ? round(cross.centroid[1], 1) : 'none'}`, Math.abs(one.read.rig.yaw) < 1e-6 && one.read.rig.fastest <= 30)

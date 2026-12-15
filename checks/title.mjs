@@ -18,7 +18,7 @@ import { join } from 'node:path'
 import { argv, exit } from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { maps } from '../src/core/game/registry.ts'
-import { createRun, emptyProgress, startOf, tickLength } from '../src/core/index.ts'
+import { createRun, emptyProgress, record, startOf, tickLength, writeProgress } from '../src/core/index.ts'
 import { courseLength } from '../src/core/rules/phases/advance.ts'
 import { saySpan } from '../src/core/scale/format.ts'
 import { angleAfter, drawnAs, spanAtClock, turnsASecond } from '../src/core/scale/scale.ts'
@@ -71,6 +71,16 @@ async function tab(query, { size = phone, until = `${stage}?.dataset.screen`, ti
   await page.goto(`${base}${query}`, until, timeout)
   page.middle = { x: size.width / 2, y: size.height / 2 }
   return page
+}
+
+// Greenwood stands after Splinter in Space, so on a device that has never played its card is locked. Where a check
+// reads Greenwood's card as an open one, the site is first handed a save in which Splinter is finished on one star
+// and carries nothing on, made by the core's own functions, and the save is taken away again after it
+const unlocked = writeProgress(record(emptyProgress, 'space', 'splinter', { finished: true, count: 1, stars: 1, ticks: 1, progress: 1 }, {}))
+async function save(saved) {
+  const page = await tab('', { until: 'document.body' })
+  await page.evaluate(saved === null ? 'localStorage.removeItem("spacetime:spacetime:progress")' : `localStorage.setItem("spacetime:spacetime:progress", ${JSON.stringify(saved)})`)
+  await page.close()
 }
 
 // A press at the middle of what a selector finds, as a finger or the mouse presses
@@ -377,7 +387,8 @@ try {
   // ───── The cards ─────
 
   if (parts.has('cards')) {
-    // Greenwood's card, reached from the map as a player reaches it
+    // Greenwood's card, reached from the map as a player reaches it, once Splinter is finished
+    await save(unlocked)
     const page = await map('scale')
     await pressOn(page, '[data-word="level.greenwood"]')
     await page.until(screenIs('card'))
@@ -385,6 +396,7 @@ try {
     row("Greenwood's card shows its three coordinates, from the map", 'the site', JSON.stringify(coordinates), JSON.stringify(coordinates) === JSON.stringify(['Size100 m', 'Date1,000 years ago', 'Clock1 s is 1 second']))
     await page.shot(`${shots}card-greenwood.png`)
     await page.close()
+    await save(null)
 
     // A locked level's card opens and cannot start: the small game's second level, before its first is finished
     const small = await tab('?fixture', { until: screenIs('title') })
@@ -523,9 +535,11 @@ try {
         await look(page, `map-${idea}`)
         await page.close()
       }
+      await save(unlocked)
       const card = await tab('?level=greenwood', { size, until: screenIs('card') })
       await look(card, 'card')
       await card.close()
+      await save(null)
       const play = await tab('?level=greenwood&pilot&seed=1&at=30', { size, until: `${stage}?.dataset.held === 'true' || ${stage}?.dataset.held === true`, timeout: 120000 })
       await look(play, 'play')
       // The longest line the twelve levels give, laid into the date as it would stand
