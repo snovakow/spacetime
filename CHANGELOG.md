@@ -2,6 +2,16 @@
 
 Version Release Notes
 
+## 0.7.0 - 2026-12-14
+
+- Splinter, before Greenwood in Space: white cells in a capillary on the way to a wound, eating the bacteria antibodies have marked and losing one for one to the rest
+- Colonies of bacteria doubling where they stand, each showing its count, some marked from the start and some only as the crowd nears them
+- Pulse in the flow once a second, carrying the crowd faster
+- Clot across the vessel, freeing bacteria that swim at the crowd once broken
+- Capillary lit from behind and swelling with each pulse: red cells streaming past, marked bacteria round and glowing and the rest all spikes, and the wound's sour green clearing at critical mass
+- Fused mass: a finished level's count carried on as the next level's first unit, shown on its card and in play, with a head start after three stars
+- Passage between levels: the crowd fused into one unit and the view pulling back through every power of ten to the next level's size, skipped by a press
+
 ## 0.6.0 - 2026-12-11
 
 - Title screen with the game's two ideas, Evolution and Scale, their three journeys and the stars won in each
