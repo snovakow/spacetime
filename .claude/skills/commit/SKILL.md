@@ -26,7 +26,7 @@ allowed-tools:
   - Bash(npm version * --no-git-tag-version)
   - Bash(node ${CLAUDE_SKILL_DIR}/scripts/scan.mjs *)
 metadata:
-  baseline: 2026-12-07
+  baseline: 2026-12-18
 ---
 
 # Commit a reviewed batch
@@ -239,7 +239,7 @@ Then report, briefly:
 - the version change and the changelog section as written, with how each change in the release was read, as a feature, a fix a user could see, a small change or backend work, so that a misreading shows; and any doc claim only the user can confirm
 - files left uncommitted, each with the reason
 - the checks that ran, with their results
-- the undo point: nothing was pushed, and `git reset --soft <starting hash>` returns the branch to where it stood with every change the run made left staged. Without version commits, say too that pushing is what closes the run: until then, the next run asks about these commits before reviewing them again.
+- the undo point: nothing was pushed, and `git reset --soft <starting hash>` returns the branch to where it stood with every change the run made left staged. Give that command alone in a fenced block, the hash written out, so that it is copied with its button and never typed out from a line. Without version commits, say too that pushing is what closes the run: until then, the next run asks about these commits before reviewing them again.
 
 ## 9. After the report
 
