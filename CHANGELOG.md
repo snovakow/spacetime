@@ -2,6 +2,10 @@
 
 Version Release Notes
 
+## 0.7.2 - 2026-12-18
+
+- Backend improvements
+
 ## 0.7.1 - 2026-12-15
 
 - Passage between levels at the middle of the screen: the crowd seen whole as it fuses, and the fused unit inside the frame of each power of ten as the view pulls back
